@@ -3,6 +3,7 @@ import styles from './Vermittlung.module.scss';
 import type { BotService, ICall, IState } from '../services/BotService';
 import { RELEASES } from '../changelog.generated';
 import Einstellungen from './Einstellungen';
+import { getLanguage, locale, t, tryT } from '../i18n';
 import {
   type Availability,
   type DirectoryService,
@@ -21,23 +22,40 @@ export interface IVermittlungProps {
   version: string;
 }
 
-const PRESENCE_TEXT: Record<Availability, string> = {
-  Available: 'Verfügbar',
-  Busy: 'Beschäftigt',
-  DoNotDisturb: 'Nicht stören',
-  Away: 'Abwesend',
-  Offline: 'Offline',
-  Unknown: 'Unbekannt'
-};
+function presenceName(a: Availability): string {
+  switch (a) {
+    case 'Available':
+      return t('presenceAvailable');
+    case 'Busy':
+      return t('presenceBusy');
+    case 'DoNotDisturb':
+      return t('presenceDoNotDisturb');
+    case 'Away':
+      return t('presenceAway');
+    case 'Offline':
+      return t('presenceOffline');
+    default:
+      return t('presenceUnknown');
+  }
+}
 
-const ACTIVITY_TEXT: Record<string, string> = {
-  InACall: 'Im Gespräch',
-  InAConferenceCall: 'Im Gespräch',
-  InAMeeting: 'In Besprechung',
-  Presenting: 'Präsentiert',
-  OutOfOffice: 'Ausser Haus',
-  BeRightBack: 'Gleich zurück'
-};
+function activityName(a: string): string | undefined {
+  switch (a) {
+    case 'InACall':
+    case 'InAConferenceCall':
+      return t('activityInACall');
+    case 'InAMeeting':
+      return t('activityInAMeeting');
+    case 'Presenting':
+      return t('activityPresenting');
+    case 'OutOfOffice':
+      return t('activityOutOfOffice');
+    case 'BeRightBack':
+      return t('activityBeRightBack');
+    default:
+      return undefined;
+  }
+}
 
 function presenceClass(a?: Availability): string {
   switch (a) {
@@ -55,7 +73,7 @@ function presenceClass(a?: Availability): string {
 
 function presenceText(p?: IPresence): string {
   if (!p) return '…';
-  return ACTIVITY_TEXT[p.activity] || PRESENCE_TEXT[p.availability] || p.availability;
+  return activityName(p.activity) || presenceName(p.availability);
 }
 
 function duration(s: number): string {
@@ -65,13 +83,13 @@ function duration(s: number): string {
 }
 
 function clock(d: Date): string {
-  return d.toLocaleTimeString('de-CH', { hour: '2-digit', minute: '2-digit' });
+  return d.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' });
 }
 
 /** Nummer lesbar: +41 41 870 12 34 */
 function prettyNumber(n: string): string {
   const m = /^\+41(\d{2})(\d{3})(\d{2})(\d{2})$/.exec(n);
-  return m ? `+41 ${m[1]} ${m[2]} ${m[3]} ${m[4]}` : n || 'Unterdrückte Nummer';
+  return m ? `+41 ${m[1]} ${m[2]} ${m[3]} ${m[4]}` : n || t('hiddenNumber');
 }
 
 function initials(name: string): string {
@@ -139,7 +157,7 @@ const Vermittlung: React.FC<IVermittlungProps> = (props) => {
     directory
       .contacts()
       .then(setContacts)
-      .catch((e: Error) => setNotice(`Kontakte nicht ladbar: ${e.message}`));
+      .catch((e: Error) => setNotice(t('contactsError', e.message)));
   }, [directory]);
 
   // Ohne Favoriten startet die Liste mit «Alle»
@@ -248,20 +266,28 @@ const Vermittlung: React.FC<IVermittlungProps> = (props) => {
     const known = byNumber.get(normalizeNumber(c.number))?.name;
     // Liefert Teams als Namen nur die Nummer, zählt er nicht als Name
     const name = c.name && /[a-zA-ZÀ-ÿ]/.test(c.name) ? c.name : undefined;
-    return name || known || 'Unbekannt';
+    return name || known || t('unknownCaller');
   };
 
   const phaseText = (c: ICall): string => {
     switch (c.phase) {
       case 'incoming':
-        return 'Wird angenommen';
+        return t('phaseIncoming');
       case 'transferring':
-        return `Wird verbunden: ${c.transfer_to || ''}`;
+        return t('phaseTransferring', c.transfer_to || '');
       case 'closed':
-        return 'Ausserhalb Öffnungszeiten';
+        return t('phaseClosed');
       default:
-        return state?.queue_name || 'Warteschlange';
+        return state?.queue_name || t('queue');
     }
+  };
+
+  /** Hinweis zum Anruf (vom Bot als Code geliefert) */
+  const noteText = (c: ICall): string => {
+    const n = c.error;
+    if (!n) return '';
+    if (n.code === 'unreachable') return n.target ? t('noteUnreachable', n.target) : t('noteUnreachableNoTarget');
+    return tryT(`err.${n.code}`, [n.target]) || n.text;
   };
 
   const waitClass = (s: number): string =>
@@ -278,7 +304,7 @@ const Vermittlung: React.FC<IVermittlungProps> = (props) => {
               <rect x="17" y="13" width="4" height="6" rx="1.5" />
             </svg>
           </span>
-          <h1 className={styles.title}>Vermittlung</h1>
+          <h1 className={styles.title}>{t('title')}</h1>
           {state?.me.admin && (
             <div className={styles.tabs} role="tablist">
               <button
@@ -288,7 +314,7 @@ const Vermittlung: React.FC<IVermittlungProps> = (props) => {
                 className={tab === 'konsole' ? styles.tabOn : styles.tab}
                 onClick={() => setTab('konsole')}
               >
-                Konsole
+                {t('tabConsole')}
               </button>
               <button
                 type="button"
@@ -297,26 +323,26 @@ const Vermittlung: React.FC<IVermittlungProps> = (props) => {
                 className={tab === 'einstellungen' ? styles.tabOn : styles.tab}
                 onClick={() => setTab('einstellungen')}
               >
-                Einstellungen
+                {t('tabSettings')}
               </button>
             </div>
           )}
           {state && (
             <span className={state.open ? styles.badgeOpen : styles.badgeClosed}>
-              {state.queue_name} · {state.open ? 'geöffnet' : 'geschlossen'}
+              {state.queue_name} · {state.open ? t('open') : t('closed')}
             </span>
           )}
         </div>
         {state && (
           <div className={styles.kpis}>
             <div>
-              Wartend <strong className={styles.gold}>{state.waiting}</strong>
+              {t('kpiWaiting')} <strong className={styles.gold}>{state.waiting}</strong>
             </div>
             <div>
-              Längste Wartezeit <strong>{duration(state.longest_wait)}</strong>
+              {t('kpiLongest')} <strong>{duration(state.longest_wait)}</strong>
             </div>
             <div>
-              Heute übernommen <strong>{state.stats.answered}</strong>
+              {t('kpiAnswered')} <strong>{state.stats.answered}</strong>
             </div>
             <div className={styles.me} title={state.me.upn}>
               {initials(state.me.name)}
@@ -336,12 +362,12 @@ const Vermittlung: React.FC<IVermittlungProps> = (props) => {
       )}
 
       <main className={styles.grid} hidden={tab === 'einstellungen'}>
-        <section className={styles.panel} aria-label="Warteschlange">
+        <section className={styles.panel} aria-label={t('queue')}>
           <div className={styles.panelHead}>
-            <h2>Warteschlange</h2>
+            <h2>{t('queue')}</h2>
             <span className={styles.eyebrow}>{state?.queue_name || ''}</span>
           </div>
-          {calls.length === 0 && <p className={styles.empty}>Keine wartenden Anrufe.</p>}
+          {calls.length === 0 && <p className={styles.empty}>{t('noCalls')}</p>}
           {calls.map((c) => {
             const waited = now - c.arrived;
             return (
@@ -353,7 +379,7 @@ const Vermittlung: React.FC<IVermittlungProps> = (props) => {
                   </span>
                   <span className={styles.callNumber}>
                     {prettyNumber(c.number)}
-                    {c.number && !c.number.startsWith('+41') ? ' · Ausland' : ''}
+                    {c.number && !c.number.startsWith('+41') ? ` · ${t('abroad')}` : ''}
                   </span>
                   <span className={styles.callPhase}>{phaseText(c)}</span>
                 </button>
@@ -362,33 +388,33 @@ const Vermittlung: React.FC<IVermittlungProps> = (props) => {
                     type="button"
                     className={styles.primarySmall}
                     disabled={working}
-                    onClick={() => act(() => bot.pickup(c.id), 'Anruf kommt in Ihr Teams.')}
+                    onClick={() => act(() => bot.pickup(c.id), t('pickedUp'))}
                   >
-                    Annehmen
+                    {t('pickUp')}
                   </button>
                 )}
-                {c.error && <span className={styles.callError}>{c.error}</span>}
+                {c.error && <span className={styles.callError}>{noteText(c)}</span>}
               </div>
             );
           })}
           <div className={styles.spacer} />
           {state && (
             <dl className={styles.rules}>
-              <dt>Überlauf</dt>
+              <dt>{t('overflow')}</dt>
               <dd>
-                {state.overflow_seconds ? `nach ${state.overflow_seconds} s → ${state.overflow_label || ''}` : 'aus'}
+                {state.overflow_seconds ? t('overflowRule', state.overflow_seconds, state.overflow_label || '') : t('off')}
               </dd>
             </dl>
           )}
         </section>
 
-        <section className={styles.center} aria-label="Ausgewählter Anruf">
+        <section className={styles.center} aria-label={t('selectedCall')}>
           <div className={styles.card}>
             <div className={styles.cardHead}>
-              <span className={styles.eyebrow}>Ausgewählter Anruf</span>
+              <span className={styles.eyebrow}>{t('selectedCall')}</span>
               {call && <span className={styles.sub}>{phaseText(call)}</span>}
             </div>
-            {!call && <p className={styles.empty}>Sobald jemand anruft, erscheint der Anruf hier.</p>}
+            {!call && <p className={styles.empty}>{t('noSelectedCall')}</p>}
             {call && (
               <>
                 <div className={styles.caller}>
@@ -401,7 +427,7 @@ const Vermittlung: React.FC<IVermittlungProps> = (props) => {
                   </div>
                   <div className={styles.timer}>
                     <div className={styles.timerValue}>{duration(now - call.arrived)}</div>
-                    <div className={styles.sub}>Wartezeit</div>
+                    <div className={styles.sub}>{t('waitingTime')}</div>
                   </div>
                 </div>
                 {bot && call.phase === 'waiting' && (
@@ -410,35 +436,35 @@ const Vermittlung: React.FC<IVermittlungProps> = (props) => {
                       type="button"
                       className={styles.primary}
                       disabled={working}
-                      onClick={() => act(() => bot.pickup(call.id), 'Anruf kommt in Ihr Teams.')}
+                      onClick={() => act(() => bot.pickup(call.id), t('pickedUp'))}
                     >
-                      Annehmen
+                      {t('pickUp')}
                     </button>
                     <button
                       type="button"
                       className={styles.secondary}
                       disabled={working}
-                      title={contact ? '' : 'Rechts eine Person wählen'}
+                      title={contact ? '' : t('chooseContactHint')}
                       onClick={() => {
                         if (contact) {
-                          act(() => bot.transfer(call.id, contact.id, contact.name), `Weitergeleitet an ${contact.name}.`);
+                          act(() => bot.transfer(call.id, contact.id, contact.name), t('transferred', contact.name));
                         } else {
                           setChip('all');
                           searchRef.current?.focus();
-                          setNotice('Rechts eine Person wählen oder suchen – dann mit dem Pfeil weiterleiten.');
+                          setNotice(t('chooseContactNotice'));
                         }
                       }}
                     >
-                      {contact ? `Weiterleiten an ${contact.name}` : 'Weiterleiten an Kontakt'}
+                      {contact ? t('transferTo', contact.name) : t('transferToContact')}
                     </button>
                     <span className={styles.flex} />
                     <button
                       type="button"
                       className={styles.danger}
                       disabled={working}
-                      onClick={() => act(() => bot.hangup(call.id), 'Anruf beendet.')}
+                      onClick={() => act(() => bot.hangup(call.id), t('hungUp'))}
                     >
-                      Beenden
+                      {t('hangUp')}
                     </button>
                   </div>
                 )}
@@ -448,10 +474,10 @@ const Vermittlung: React.FC<IVermittlungProps> = (props) => {
                     onSubmit={(e) => {
                       e.preventDefault();
                       const n = number.trim();
-                      if (n) act(() => bot.transfer(call.id, n, n), `Weitergeleitet an ${n}.`);
+                      if (n) act(() => bot.transfer(call.id, n, n), t('transferred', n));
                     }}
                   >
-                    <label htmlFor="vermittlung-nummer">An Nummer weiterleiten</label>
+                    <label htmlFor="vermittlung-nummer">{t('transferToNumber')}</label>
                     <input
                       id="vermittlung-nummer"
                       value={number}
@@ -460,7 +486,7 @@ const Vermittlung: React.FC<IVermittlungProps> = (props) => {
                       onChange={(e) => setNumber(e.target.value)}
                     />
                     <button type="submit" className={styles.secondary} disabled={working || !number.trim()}>
-                      Weiterleiten
+                      {t('transfer')}
                     </button>
                   </form>
                 )}
@@ -474,54 +500,51 @@ const Vermittlung: React.FC<IVermittlungProps> = (props) => {
           </div>
 
           <div className={styles.cardMuted}>
-            <h2>So geht es weiter</h2>
-            <p>
-              Mit «Annehmen» klingelt der Anruf in Ihrem Teams. Halten, Rückfrage und Weiterleiten erledigen Sie danach direkt im
-              Teams-Gespräch. Wer gerade frei ist, sehen Sie rechts.
-            </p>
+            <h2>{t('howTitle')}</h2>
+            <p>{t('howText')}</p>
           </div>
 
           {state && (
             <div className={styles.cardMuted}>
-              <h2>Heute</h2>
+              <h2>{t('today')}</h2>
               <div className={styles.stats}>
                 <div>
                   <strong>{state.stats.answered}</strong>
-                  <span>übernommen</span>
+                  <span>{t('statAnswered')}</span>
                 </div>
                 <div>
                   <strong>{state.stats.transferred}</strong>
-                  <span>weitergeleitet</span>
+                  <span>{t('statTransferred')}</span>
                 </div>
                 <div>
                   <strong>{state.stats.overflow}</strong>
-                  <span>Überlauf</span>
+                  <span>{t('statOverflow')}</span>
                 </div>
                 <div>
                   <strong>{state.stats.abandoned}</strong>
-                  <span>aufgelegt</span>
+                  <span>{t('statAbandoned')}</span>
                 </div>
                 <div>
                   <strong>{state.stats.closed}</strong>
-                  <span>geschlossen</span>
+                  <span>{t('statClosed')}</span>
                 </div>
               </div>
             </div>
           )}
         </section>
 
-        <section className={styles.panel} aria-label="Kontakte">
-          <h2>Kontakte</h2>
+        <section className={styles.panel} aria-label={t('contacts')}>
+          <h2>{t('contacts')}</h2>
           <label className={styles.search}>
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
               <circle cx="11" cy="11" r="7" />
               <path d="m20 20-4-4" />
             </svg>
-            <span className={styles.srOnly}>Kontakte suchen</span>
-            <input ref={searchRef} value={search} placeholder="Name, Abteilung, Nummer …" onChange={(e) => setSearch(e.target.value)} />
+            <span className={styles.srOnly}>{t('searchContacts')}</span>
+            <input ref={searchRef} value={search} placeholder={t('searchPlaceholder')} onChange={(e) => setSearch(e.target.value)} />
           </label>
           <div className={styles.chips}>
-            {[['fav', 'Favoriten'], ['all', 'Alle'], ...departments.map((d) => [d, d])].map(([key, label]) => (
+            {[['fav', t('favorites')], ['all', t('all')], ...departments.map((d) => [d, d])].map(([key, label]) => (
               <button
                 key={key}
                 type="button"
@@ -536,7 +559,7 @@ const Vermittlung: React.FC<IVermittlungProps> = (props) => {
           <div className={styles.contacts}>
             {shown.length === 0 && (
               <p className={styles.empty}>
-                {activeChip === 'fav' && !search ? 'Noch keine Favoriten: unter «Alle» mit dem Stern markieren.' : 'Keine Treffer.'}
+                {activeChip === 'fav' && !search ? t('noFavorites') : t('noResults')}
               </p>
             )}
             {shown.map((c) => {
@@ -558,7 +581,7 @@ const Vermittlung: React.FC<IVermittlungProps> = (props) => {
                   <button
                     type="button"
                     className={favorites.has(c.id) ? styles.starOn : styles.star}
-                    aria-label={favorites.has(c.id) ? `${c.name} aus Favoriten entfernen` : `${c.name} zu Favoriten`}
+                    aria-label={favorites.has(c.id) ? t('favoriteRemove', c.name) : t('favoriteAdd', c.name)}
                     aria-pressed={favorites.has(c.id)}
                     onClick={() => toggleFavorite(c.id)}
                   >
@@ -570,9 +593,9 @@ const Vermittlung: React.FC<IVermittlungProps> = (props) => {
                     <button
                       type="button"
                       className={styles.round}
-                      aria-label={`Anruf an ${c.name} weiterleiten`}
+                      aria-label={t('transferCallTo', c.name)}
                       disabled={working}
-                      onClick={() => act(() => bot.transfer(call.id, c.id, c.name), `Weitergeleitet an ${c.name}.`)}
+                      onClick={() => act(() => bot.transfer(call.id, c.id, c.name), t('transferred', c.name))}
                     >
                       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
                         <path d="M5 12h14M13 6l6 6-6 6" />
@@ -586,8 +609,8 @@ const Vermittlung: React.FC<IVermittlungProps> = (props) => {
           {contact && (
             <div className={styles.calendar}>
               <div className={styles.calendarHead}>
-                <strong>{contact.name} · heute</strong>
-                <span className={styles.eyebrow}>Kalender</span>
+                <strong>{t('calendarToday', contact.name)}</strong>
+                <span className={styles.eyebrow}>{t('calendar')}</span>
               </div>
               <div className={styles.timeline} aria-hidden="true">
                 {(busy || []).map((b, i) => {
@@ -614,9 +637,9 @@ const Vermittlung: React.FC<IVermittlungProps> = (props) => {
               </div>
               <div className={styles.sub}>
                 {busy === undefined
-                  ? 'Kalender wird geladen …'
+                  ? t('calendarLoading')
                   : busy.length === 0
-                    ? 'Heute keine Termine.'
+                    ? t('calendarEmpty')
                     : busy.map((b) => `${clock(b.start)}–${clock(b.end)}`).join(', ')}
               </div>
               {contact.phones.length > 0 && <div className={styles.sub}>{contact.phones.join(' · ')}</div>}
@@ -626,7 +649,7 @@ const Vermittlung: React.FC<IVermittlungProps> = (props) => {
       </main>
       <footer className={styles.footer}>
         <button type="button" className={styles.versionLink} onClick={() => setShowVersion(true)}>
-          Version {props.version}
+          {t('version', props.version)}
         </button>
       </footer>
 
@@ -635,15 +658,18 @@ const Vermittlung: React.FC<IVermittlungProps> = (props) => {
           <div className={styles.versionPanel}>
             <div className={styles.versionHead}>
               <div>
-                <span className={styles.eyebrow}>Version und Änderungen</span>
-                <h2 id="vermittlung-version-titel">Vermittlung {props.version}</h2>
+                <span className={styles.eyebrow}>{t('versionTitle')}</span>
+                <h2 id="vermittlung-version-titel">
+                  {t('title')} {props.version}
+                </h2>
                 <div className={styles.sub}>
-                  Konsole {props.version}
-                  {state ? ` · Bot ${state.version}` : ''}
+                  {t('versionConsole', props.version)}
+                  {state ? ` · ${t('versionBot', state.version)}` : ''}
                 </div>
+                {getLanguage() !== 'de' && <div className={styles.sub}>{t('versionNote')}</div>}
               </div>
               <button type="button" className={styles.secondary} onClick={() => setShowVersion(false)}>
-                Schliessen
+                {t('close')}
               </button>
             </div>
             <div className={styles.releases}>

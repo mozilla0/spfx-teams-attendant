@@ -1,6 +1,7 @@
 //! Öffnungszeiten, z. B. «Mo-Fr 08:00-12:00,13:30-17:00; Sa 09:00-11:30».
 //! Leer = immer offen.
 
+use crate::fault::Fault;
 use chrono::{Datelike, NaiveTime, Timelike, Weekday};
 
 const DAYS: [(&str, Weekday); 7] = [
@@ -75,7 +76,7 @@ impl Hours {
     }
 
     /// Aus der Wochenansicht der Einstellungen (Mo = 0), Zeiten als «HH:MM».
-    pub fn from_week(always: bool, week: &[Vec<[String; 2]>]) -> Result<Self, String> {
+    pub fn from_week(always: bool, week: &[Vec<[String; 2]>]) -> Result<Self, Fault> {
         let mut h = Hours {
             always,
             ..Default::default()
@@ -84,16 +85,17 @@ impl Hours {
             return Ok(h);
         }
         if week.len() != 7 {
-            return Err("Öffnungszeiten: sieben Wochentage erwartet".into());
+            return Err(Fault::new("settings.days"));
         }
         for (d, slots) in week.iter().enumerate() {
             if slots.len() > 4 {
-                return Err(format!("{}: höchstens vier Zeitfenster", DAYS[d].0));
+                return Err(Fault::with("settings.slots", &[&(d + 1)]));
             }
             for [a, b] in slots {
-                let (a, b) = (minutes(a)?, minutes(b)?);
+                let m = |t: &str| minutes(t).map_err(|_| Fault::with("settings.time", &[&t]));
+                let (a, b) = (m(a)?, m(b)?);
                 if a >= b {
-                    return Err(format!("{}: Ende muss nach dem Beginn liegen", DAYS[d].0));
+                    return Err(Fault::with("settings.slot_order", &[&(d + 1)]));
                 }
                 h.slots[d].push((a, b));
             }

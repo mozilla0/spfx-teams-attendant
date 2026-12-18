@@ -2,6 +2,7 @@ import * as React from 'react';
 import styles from './Vermittlung.module.scss';
 import type { BotService, IAdminSettings, IPromptInfo, ISettings, ITargetSetting } from '../services/BotService';
 import type { IContact } from '../services/DirectoryService';
+import { type Key, t } from '../i18n';
 
 export interface IEinstellungenProps {
   bot: BotService;
@@ -10,7 +11,13 @@ export interface IEinstellungenProps {
   onSaved: () => void;
 }
 
-const DAYS = ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag'];
+const DAY_KEYS: Key[] = ['day0', 'day1', 'day2', 'day3', 'day4', 'day5', 'day6'];
+
+const PROMPT_KEYS: Record<string, Key> = {
+  begruessung: 'promptBegruessung',
+  geschlossen: 'promptGeschlossen',
+  wartemusik: 'promptWartemusik'
+};
 
 const NONE = '';
 const NUMBER = '__nummer';
@@ -26,11 +33,11 @@ interface ITargetProps {
 
 /** Ziel wählen: nichts, ein Kontakt aus dem Verzeichnis oder eine Nummer */
 const TargetPicker: React.FC<ITargetProps> = (p) => {
-  const t = p.value?.target || '';
-  const isNumber = t.startsWith('+') || t.startsWith('00');
-  const known = p.contacts.some((c) => c.id === t);
+  const cur = p.value?.target || '';
+  const isNumber = cur.startsWith('+') || cur.startsWith('00');
+  const known = p.contacts.some((c) => c.id === cur);
   const [numberMode, setNumberMode] = React.useState(isNumber);
-  const selected = numberMode ? NUMBER : t ? t : NONE;
+  const selected = numberMode ? NUMBER : cur ? cur : NONE;
   return (
     <div className={styles.field}>
       <label htmlFor={p.id}>{p.label}</label>
@@ -54,8 +61,8 @@ const TargetPicker: React.FC<ITargetProps> = (p) => {
           }}
         >
           <option value={NONE}>{p.emptyText}</option>
-          <option value={NUMBER}>Telefonnummer …</option>
-          {!known && t && !isNumber && <option value={t}>{p.value?.label || t}</option>}
+          <option value={NUMBER}>{t('phoneNumberOption')}</option>
+          {!known && cur && !isNumber && <option value={cur}>{p.value?.label || cur}</option>}
           {p.contacts.map((c) => (
             <option key={c.id} value={c.id}>
               {c.name}
@@ -65,8 +72,8 @@ const TargetPicker: React.FC<ITargetProps> = (p) => {
         </select>
         {numberMode && (
           <input
-            aria-label={`${p.label}: Nummer`}
-            value={t}
+            aria-label={t('numberOf', p.label)}
+            value={cur}
             placeholder="+41 …"
             inputMode="tel"
             onChange={(e) => p.onChange({ target: e.target.value, label: e.target.value })}
@@ -106,7 +113,7 @@ const Einstellungen: React.FC<IEinstellungenProps> = ({ bot, contacts, onSaved }
   if (!s || !data) {
     return (
       <div className={styles.settings}>
-        <p className={message ? styles.callError : styles.empty}>{message ? message.text : 'Einstellungen werden geladen …'}</p>
+        <p className={message ? styles.callError : styles.empty}>{message ? message.text : t('loadingSettings')}</p>
       </div>
     );
   }
@@ -143,7 +150,7 @@ const Einstellungen: React.FC<IEinstellungenProps> = ({ bot, contacts, onSaved }
     setMessage(undefined);
     try {
       await bot.saveSettings(s);
-      setMessage({ ok: true, text: 'Gespeichert. Die Einstellungen gelten ab sofort.' });
+      setMessage({ ok: true, text: t('saved') });
       onSaved();
     } catch (e) {
       setMessage({ ok: false, text: (e as Error).message });
@@ -170,7 +177,7 @@ const Einstellungen: React.FC<IEinstellungenProps> = ({ bot, contacts, onSaved }
       .uploadPrompt(key, file)
       .then((p) => {
         setPrompts(p);
-        setMessage({ ok: true, text: `«${file.name}» übernommen und umgewandelt.` });
+        setMessage({ ok: true, text: t('uploaded', file.name) });
         setBusy(false);
       })
       .catch((e: Error) => {
@@ -185,7 +192,7 @@ const Einstellungen: React.FC<IEinstellungenProps> = ({ bot, contacts, onSaved }
       .deletePrompt(key)
       .then((p) => {
         setPrompts(p);
-        setMessage({ ok: true, text: 'Eigene Datei entfernt, die eingebaute gilt wieder.' });
+        setMessage({ ok: true, text: t('resetDone') });
         if (key === 'wartemusik' && s.hold_music === 'eigene') update({ hold_music: 'klavier' });
         setBusy(false);
       })
@@ -200,14 +207,14 @@ const Einstellungen: React.FC<IEinstellungenProps> = ({ bot, contacts, onSaved }
   return (
     <div className={styles.settings}>
       <section className={styles.card}>
-        <h2>Warteschlange</h2>
+        <h2>{t('queue')}</h2>
         <div className={styles.field}>
-          <label htmlFor="v-name">Name in der Konsole</label>
+          <label htmlFor="v-name">{t('queueName')}</label>
           <input id="v-name" value={s.queue_name} maxLength={40} onChange={(e) => update({ queue_name: e.target.value })} />
         </div>
         <div className={styles.row}>
           <div className={styles.field}>
-            <label htmlFor="v-overflow">Überlauf nach (Sekunden)</label>
+            <label htmlFor="v-overflow">{t('overflowAfter')}</label>
             <input
               id="v-overflow"
               type="number"
@@ -219,8 +226,8 @@ const Einstellungen: React.FC<IEinstellungenProps> = ({ bot, contacts, onSaved }
           </div>
           <TargetPicker
             id="v-overflow-target"
-            label="Überlauf an"
-            emptyText="Kein Überlauf"
+            label={t('overflowTo')}
+            emptyText={t('noOverflow')}
             value={s.overflow}
             contacts={contacts}
             onChange={(v) => update({ overflow: v })}
@@ -230,78 +237,81 @@ const Einstellungen: React.FC<IEinstellungenProps> = ({ bot, contacts, onSaved }
 
       <section className={styles.card}>
         <div className={styles.cardHead}>
-          <h2>Öffnungszeiten</h2>
-          <span className={styles.sub}>Zeitzone {data.timezone}</span>
+          <h2>{t('openingHours')}</h2>
+          <span className={styles.sub}>{t('timezone', data.timezone)}</span>
         </div>
         <label className={styles.check}>
           <input type="checkbox" checked={s.always_open} onChange={(e) => update({ always_open: e.target.checked })} />
-          Immer geöffnet
+          {t('alwaysOpen')}
         </label>
         {!s.always_open && (
           <>
             <div className={styles.week}>
-              {DAYS.map((name, d) => (
-                <div key={name} className={styles.day}>
+              {DAY_KEYS.map((key, d) => {
+                const name = t(key);
+                return (
+                <div key={key} className={styles.day}>
                   <label className={styles.check}>
                     <input type="checkbox" checked={s.week[d].length > 0} onChange={(e) => toggleDay(d, e.target.checked)} />
                     {name}
                   </label>
                   <div className={styles.slots}>
-                    {s.week[d].length === 0 && <span className={styles.sub}>geschlossen</span>}
+                    {s.week[d].length === 0 && <span className={styles.sub}>{t('closed')}</span>}
                     {s.week[d].map((slot, i) => (
                       <span key={i} className={styles.slot}>
                         <input
                           type="time"
-                          aria-label={`${name} Zeitfenster ${i + 1} von`}
+                          aria-label={t('slotFrom', name, i + 1)}
                           value={slot[0]}
                           onChange={(e) => setSlot(d, i, 0, e.target.value)}
                         />
                         –
                         <input
                           type="time"
-                          aria-label={`${name} Zeitfenster ${i + 1} bis`}
+                          aria-label={t('slotTo', name, i + 1)}
                           value={slot[1]}
                           onChange={(e) => setSlot(d, i, 1, e.target.value)}
                         />
                         <button type="button" className={styles.link} onClick={() => removeSlot(d, i)}>
-                          entfernen
+                          {t('remove')}
                         </button>
                       </span>
                     ))}
                     {s.week[d].length > 0 && s.week[d].length < 4 && (
                       <button type="button" className={styles.link} onClick={() => addSlot(d)}>
-                        + Zeitfenster
+                        {t('addSlot')}
                       </button>
                     )}
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
             <button type="button" className={styles.link} onClick={copyMonday}>
-              Montag auf Dienstag bis Freitag übertragen
+              {t('copyMonday')}
             </button>
           </>
         )}
 
-        <h3 className={styles.subhead}>Feiertage und Betriebsferien</h3>
-        {s.holidays.length === 0 && <p className={styles.empty}>Keine Feiertage eingetragen.</p>}
+        <h3 className={styles.subhead}>{t('holidays')}</h3>
+        {s.holidays.length === 0 && <p className={styles.empty}>{t('noHolidays')}</p>}
         {s.holidays.map((h, i) => (
           <div key={i} className={styles.row}>
             <input
               type="date"
-              aria-label="Datum"
+              aria-label={t('date')}
               value={h.date}
               onChange={(e) => update({ holidays: s.holidays.map((x, j) => (j === i ? { ...x, date: e.target.value } : x)) })}
             />
             <input
-              aria-label="Bezeichnung"
-              placeholder="Bezeichnung, z. B. Weihnachten"
+              aria-label={t('holidayName')}
+              placeholder={t('holidayPlaceholder')}
               value={h.name}
               maxLength={60}
               onChange={(e) => update({ holidays: s.holidays.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)) })}
             />
             <button type="button" className={styles.link} onClick={() => update({ holidays: s.holidays.filter((_, j) => j !== i) })}>
-              entfernen
+              {t('remove')}
             </button>
           </div>
         ))}
@@ -310,13 +320,13 @@ const Einstellungen: React.FC<IEinstellungenProps> = ({ bot, contacts, onSaved }
           className={styles.link}
           onClick={() => update({ holidays: [...s.holidays, { date: new Date().toISOString().slice(0, 10), name: '' }] })}
         >
-          + Feiertag
+          {t('addHoliday')}
         </button>
 
         <TargetPicker
           id="v-closed-target"
-          label="Ausserhalb der Öffnungszeiten: nach der Ansage weiterleiten an"
-          emptyText="Nicht weiterleiten (auflegen)"
+          label={t('closedTarget')}
+          emptyText={t('noClosedTarget')}
           value={s.closed}
           contacts={contacts}
           onChange={(v) => update({ closed: v })}
@@ -324,14 +334,24 @@ const Einstellungen: React.FC<IEinstellungenProps> = ({ bot, contacts, onSaved }
       </section>
 
       <section className={styles.card}>
-        <h2>Ansagen und Wartemusik</h2>
+        <h2>{t('prompts')}</h2>
         <div className={styles.field}>
-          <label htmlFor="v-hold">Wartemusik</label>
+          <label htmlFor="v-language">{t('language')}</label>
+          <select id="v-language" value={s.language || 'de'} onChange={(e) => update({ language: e.target.value })}>
+            <option value="de">{t('langDe')}</option>
+            <option value="fr">{t('langFr')}</option>
+            <option value="it">{t('langIt')}</option>
+            <option value="en">{t('langEn')}</option>
+          </select>
+          <span className={styles.sub}>{t('languageHint')}</span>
+        </div>
+        <div className={styles.field}>
+          <label htmlFor="v-hold">{t('holdMusic')}</label>
           <select id="v-hold" value={s.hold_music} onChange={(e) => update({ hold_music: e.target.value })}>
-            <option value="klavier">Melodie 1 (Klavier)</option>
-            <option value="arpeggio">Melodie 2 (Arpeggio)</option>
+            <option value="klavier">{t('holdPiano')}</option>
+            <option value="arpeggio">{t('holdArpeggio')}</option>
             <option value="eigene" disabled={!customHold}>
-              Eigene Datei{customHold ? '' : ' (zuerst hochladen)'}
+              {customHold ? t('holdOwn') : t('holdOwnFirst')}
             </option>
           </select>
         </div>
@@ -339,9 +359,9 @@ const Einstellungen: React.FC<IEinstellungenProps> = ({ bot, contacts, onSaved }
           {prompts.map((p) => (
             <div key={p.key} className={styles.prompt}>
               <div className={styles.promptText}>
-                <strong>{p.label}</strong>
+                <strong>{PROMPT_KEYS[p.key] ? t(PROMPT_KEYS[p.key]) : p.key}</strong>
                 <span className={styles.sub}>
-                  {p.custom ? 'Eigene Datei' : p.key === 'wartemusik' ? 'Noch keine eigene Datei' : 'Eingebaute Ansage'}
+                  {p.custom ? t('promptCustom') : p.key === 'wartemusik' ? t('promptNoCustom') : t('promptBuiltIn')}
                   {p.seconds ? ` · ${Math.round(p.seconds)} s` : ''}
                 </span>
                 {playing?.key === p.key && <audio className={styles.player} src={playing.url} controls autoPlay />}
@@ -349,11 +369,11 @@ const Einstellungen: React.FC<IEinstellungenProps> = ({ bot, contacts, onSaved }
               <div className={styles.row}>
                 {(p.custom || p.key !== 'wartemusik') && (
                   <button type="button" className={styles.secondary} onClick={() => play(p.key)}>
-                    Anhören
+                    {t('listen')}
                   </button>
                 )}
                 <label className={styles.upload}>
-                  Hochladen
+                  {t('upload')}
                   <input
                     type="file"
                     accept="audio/*,.wav,.mp3,.m4a,.ogg,.flac"
@@ -366,14 +386,14 @@ const Einstellungen: React.FC<IEinstellungenProps> = ({ bot, contacts, onSaved }
                 </label>
                 {p.custom && (
                   <button type="button" className={styles.link} disabled={busy} onClick={() => reset(p.key)}>
-                    Eingebaute verwenden
+                    {t('useBuiltIn')}
                   </button>
                 )}
               </div>
             </div>
           ))}
         </div>
-        <p className={styles.sub}>WAV, MP3, M4A, OGG oder FLAC bis 25 MB. Ansagen höchstens 30 Sekunden, Wartemusik höchstens 3 Minuten.</p>
+        <p className={styles.sub}>{t('uploadHint')}</p>
       </section>
 
       <div className={styles.saveBar}>
@@ -384,7 +404,7 @@ const Einstellungen: React.FC<IEinstellungenProps> = ({ bot, contacts, onSaved }
         )}
         <span className={styles.flex} />
         <button type="button" className={styles.primary} disabled={busy} onClick={() => run(save)}>
-          Speichern
+          {t('save')}
         </button>
       </div>
     </div>

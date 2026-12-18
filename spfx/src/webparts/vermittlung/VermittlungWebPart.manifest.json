@@ -15,8 +15,13 @@
   "preconfiguredEntries": [{
     "groupId": "5c03119e-3074-46fd-976b-c60198311f70", // Advanced
     "group": { "default": "Advanced" },
-    "title": { "default": "Vermittlung", "de-DE": "Vermittlung" },
-    "description": { "default": "Vermittlungskonsole: Warteschlange, Weiterleiten, Kontakte mit Präsenz" },
+    "title": { "default": "Vermittlung", "de-DE": "Vermittlung", "en-US": "Attendant", "fr-FR": "Standard", "it-IT": "Centralino" },
+    "description": {
+      "default": "Vermittlungskonsole: Warteschlange, Weiterleiten, Kontakte mit Präsenz",
+      "en-US": "Attendant console: queue, transfer, contacts with presence",
+      "fr-FR": "Console de standard : file d'attente, transfert, contacts avec présence",
+      "it-IT": "Console del centralino: coda, trasferimento, contatti con presenza"
+    },
     "officeFabricIconFontName": "Headset",
     "properties": {
       "botUrl": "",

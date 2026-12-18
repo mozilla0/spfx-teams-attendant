@@ -2,6 +2,18 @@
 
 Alle nennenswerten Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.5.0] – 2026-12-18
+
+### Neu
+
+- Konsole und Einstellungen in Deutsch, Englisch, Französisch und Italienisch. Die Sprache kommt aus Teams bzw. SharePoint; Teams-App und Web Part tragen Name und Beschreibung in allen vier Sprachen.
+- Sprache der Ansagen in den Einstellungen wählbar (Deutsch, Französisch, Italienisch, Englisch): eingebaute Begrüssung und Ansage ausserhalb der Öffnungszeiten in allen vier Sprachen. Die Sprache gilt auch für Weiterleitungen an Nummern. Eigene Ansagen gelten in jeder Sprache.
+
+### Geändert
+
+- Der Bot meldet Fehler und Hinweise mit einem Code; die Konsole zeigt sie in der Sprache des Benutzers. Die deutsche Meldung bleibt im Log.
+- Beim Überlauf zeigt die Konsole «Wird verbunden: <Ziel>» statt «Überlauf».
+
 ## [0.4.2] – 2026-12-18
 
 ### Behoben

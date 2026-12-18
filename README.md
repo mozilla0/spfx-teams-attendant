@@ -6,6 +6,8 @@ Vermittlungskonsole als Teams-App mit eigenem Telefonie-Bot. Anrufe auf eine Num
 
 Alles läuft in Microsoft Teams. Die Nummer kann über Direct Routing (eigener SBC) oder einen Calling Plan kommen.
 
+Konsole und Einstellungen gibt es in Deutsch, Englisch, Französisch und Italienisch (Sprache aus Teams). Die eingebauten Ansagen gibt es in denselben vier Sprachen; welche gilt, wird in den Einstellungen gewählt.
+
 ![Konsole: Warteschlange, ausgewählter Anruf, Kontakte mit Präsenz und Kalender](docs/screenshots/konsole.png)
 
 *Konsole mit Beispieldaten: Warteschlange links, ausgewählter Anruf in der Mitte, Kontakte mit Teams-Präsenz und Kalender rechts.*
@@ -169,7 +171,7 @@ Die Werte in `deploy/.env` sind die Vorgabe. Sobald in der Konsole gespeichert w
 | `OVERFLOW_SECONDS`, `OVERFLOW_TARGET` | Überlauf nach Sekunden (15–3600) an Benutzer-ID oder `+41…`; Ziel leer = aus |
 | `CLOSED_TARGET` | Ziel ausserhalb der Öffnungszeiten, leer = nach der Ansage auflegen |
 | `HOLD_MUSIC` | `klavier`, `arpeggio` oder `eigene` |
-| `LANGUAGE`, `REGION` | für Weiterleitungen an Nummern, Standard `de-CH` / `CH` |
+| `LANGUAGE`, `REGION` | Vorgabe für die Sprache der Ansagen (`de-CH` → Deutsch, `fr-CH`, `it-CH`, `en-…`) und Region für Weiterleitungen an Nummern, Standard `de-CH` / `CH`; die Sprache lässt sich in den Einstellungen ändern |
 
 ### Eigene Ansagen
 
@@ -183,7 +185,7 @@ WAV-Dateien (16 kHz, mono, 16 Bit PCM) unter `deploy/prompts/` haben Vorrang vor
 
 Umwandeln: `ffmpeg -i ansage.mp3 -ar 16000 -ac 1 -c:a pcm_s16le begruessung.wav`
 
-Die eingebauten Ansagen sind mit Piper (Stimme «Kerstin») erzeugt. Die Wartemusik ist selbst erzeugt und frei verwendbar (CC0).
+Die eingebauten Ansagen sind mit [Piper](https://github.com/rhasspy/piper) erzeugt: Deutsch mit der Stimme «Kerstin», Italienisch mit «Paola» (Stimmdaten CC0), Französisch mit «Siwis» und Englisch mit «Alba» (Stimmdaten CC BY 4.0, Universität Edinburgh). Französisch, Italienisch und Englisch heissen `begruessung-fr.wav` usw.; eine eigene `begruessung.wav` gilt für alle Sprachen. Die Wartemusik ist selbst erzeugt und frei verwendbar (CC0).
 
 ## Betrieb
 

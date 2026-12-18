@@ -9,6 +9,7 @@ import * as strings from 'VermittlungWebPartStrings';
 import Vermittlung, { type IVermittlungProps } from './components/Vermittlung';
 import { BotService } from './services/BotService';
 import { DirectoryService } from './services/DirectoryService';
+import { setLanguage, t } from './i18n';
 
 export interface IVermittlungWebPartProps {
   /** öffentliche Adresse des Bots, z. B. https://vermittlung.example.ch */
@@ -19,6 +20,22 @@ export interface IVermittlungWebPartProps {
 
 export default class VermittlungWebPart extends BaseClientSideWebPart<IVermittlungWebPartProps> {
   private _root: Root | undefined;
+
+  /** Sprache des Benutzers: in Teams aus dem Teams-Kontext, sonst aus SharePoint */
+  protected async onInit(): Promise<void> {
+    await super.onInit();
+    let tag = this.context.pageContext.cultureInfo.currentUICultureName;
+    try {
+      const teams = this.context.sdks.microsoftTeams;
+      if (teams) {
+        const ctx = await teams.teamsJs.app.getContext();
+        tag = ctx.app.locale || tag;
+      }
+    } catch {
+      // ohne Teams-Kontext gilt die Sprache von SharePoint
+    }
+    setLanguage(tag || navigator.language);
+  }
 
   /** Tenant-Eigenschaft aus dem App-Katalog (Set-PnPStorageEntity), leer wenn nicht gesetzt */
   private async tenantProperty(key: string): Promise<string> {
@@ -43,8 +60,7 @@ export default class VermittlungWebPart extends BaseClientSideWebPart<IVermittlu
     if (!/^https:\/\/[^/]+$/.test(url) || !/^api:\/\/[0-9a-f-]{36}$/i.test(resource)) {
       return {
         directory,
-        problem:
-          'Noch nicht eingerichtet: Tenant-Eigenschaften VermittlungBotUrl und VermittlungApiResource setzen (siehe README) oder die Einstellungen des Web Parts ausfüllen.'
+        problem: t('notConfigured')
       };
     }
     const client = await this.context.aadHttpClientFactory.getClient(resource);
@@ -70,7 +86,7 @@ export default class VermittlungWebPart extends BaseClientSideWebPart<IVermittlu
         this._root?.render(
           React.createElement(Vermittlung, {
             directory: undefined,
-            problem: `Verbindung nicht möglich: ${e.message}`,
+            problem: t('connectionFailed', e.message),
             storageKey: '',
             version: this.manifest.version
           })

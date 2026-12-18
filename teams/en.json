@@ -1,0 +1,8 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/teams/v1.25/MicrosoftTeams.Localization.schema.json",
+  "name.short": "Attendant",
+  "name.full": "Attendant console",
+  "description.short": "Attendant console: pick up and transfer calls",
+  "description.full": "Shows the queue of the calling bot. Pick up calls, transfer them directly to colleagues or numbers, contacts with presence and calendar.",
+  "staticTabs[0].name": "Attendant"
+}

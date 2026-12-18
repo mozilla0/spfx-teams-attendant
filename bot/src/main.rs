@@ -8,6 +8,7 @@ mod audio;
 mod calls;
 mod config;
 mod entra;
+mod fault;
 mod hours;
 mod settings;
 mod version;
@@ -30,6 +31,7 @@ use tower_http::cors::{AllowOrigin, CorsLayer};
 use calls::{Hub, Target};
 use config::Config;
 use entra::{Entra, Operator};
+use fault::Fault;
 
 #[derive(Clone)]
 struct AppState {
@@ -42,6 +44,42 @@ struct AppState {
 const PROMPTS: &[(&str, &[u8])] = &[
     ("begruessung", include_bytes!("../prompts/begruessung.wav")),
     ("geschlossen", include_bytes!("../prompts/geschlossen.wav")),
+    (
+        "begruessung-fr",
+        include_bytes!("../prompts/begruessung-fr.wav"),
+    ),
+    (
+        "geschlossen-fr",
+        include_bytes!("../prompts/geschlossen-fr.wav"),
+    ),
+    (
+        "weiterleitung-fr",
+        include_bytes!("../prompts/weiterleitung-fr.wav"),
+    ),
+    (
+        "begruessung-it",
+        include_bytes!("../prompts/begruessung-it.wav"),
+    ),
+    (
+        "geschlossen-it",
+        include_bytes!("../prompts/geschlossen-it.wav"),
+    ),
+    (
+        "weiterleitung-it",
+        include_bytes!("../prompts/weiterleitung-it.wav"),
+    ),
+    (
+        "begruessung-en",
+        include_bytes!("../prompts/begruessung-en.wav"),
+    ),
+    (
+        "geschlossen-en",
+        include_bytes!("../prompts/geschlossen-en.wav"),
+    ),
+    (
+        "weiterleitung-en",
+        include_bytes!("../prompts/weiterleitung-en.wav"),
+    ),
     (
         "weiterleitung",
         include_bytes!("../prompts/weiterleitung.wav"),
@@ -60,6 +98,15 @@ fn err(status: StatusCode, msg: impl Into<String>) -> Response {
     (status, Json(json!({ "error": msg.into() }))).into_response()
 }
 
+/// Fehler mit Code; die Konsole übersetzt ihn, `error` ist die deutsche Meldung.
+fn fault(status: StatusCode, f: &Fault) -> Response {
+    (
+        status,
+        Json(json!({ "error": f.german(), "code": f.code, "args": f.args })),
+    )
+        .into_response()
+}
+
 fn auth_header(h: &HeaderMap) -> Option<&str> {
     h.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok())
 }
@@ -67,7 +114,7 @@ fn auth_header(h: &HeaderMap) -> Option<&str> {
 async fn operator(st: &AppState, h: &HeaderMap) -> Result<Operator, Response> {
     st.entra.verify_operator(auth_header(h)).await.map_err(|e| {
         tracing::info!("Zugriff verweigert: {e}");
-        err(StatusCode::UNAUTHORIZED, e)
+        fault(StatusCode::UNAUTHORIZED, &e)
     })
 }
 
@@ -104,15 +151,22 @@ async fn calling(State(st): State<AppState>, headers: HeaderMap, body: Bytes) ->
 
 /// Ansage suchen: in der Konsole hochgeladen, dann PROMPT_DIR, dann eingebaut
 async fn prompt_bytes(cfg: &Config, name: &str) -> Option<Vec<u8>> {
+    // Eigene Ansagen gelten für alle Sprachen: begruessung-fr → zuerst begruessung.wav
+    let base = ["-fr", "-it", "-en"]
+        .iter()
+        .find_map(|l| name.strip_suffix(l))
+        .unwrap_or(name);
     let uploaded = std::path::Path::new(&cfg.data_dir)
         .join("prompts")
-        .join(format!("{name}.wav"));
+        .join(format!("{base}.wav"));
     if let Ok(b) = tokio::fs::read(&uploaded).await {
         return Some(b);
     }
-    let own = std::path::Path::new(&cfg.prompt_dir).join(format!("{name}.wav"));
-    if let Ok(b) = tokio::fs::read(&own).await {
-        return Some(b);
+    for n in [name, base] {
+        let own = std::path::Path::new(&cfg.prompt_dir).join(format!("{n}.wav"));
+        if let Ok(b) = tokio::fs::read(&own).await {
+            return Some(b);
+        }
     }
     PROMPTS
         .iter()
@@ -129,10 +183,7 @@ fn uploaded_path(cfg: &Config, p: audio::Prompt) -> std::path::PathBuf {
 async fn admin(st: &AppState, h: &HeaderMap) -> Result<Operator, Response> {
     let op = operator(st, h).await?;
     if !op.admin {
-        return Err(err(
-            StatusCode::FORBIDDEN,
-            "Einstellungen nur mit der Rolle Vermittlung.Admin",
-        ));
+        return Err(fault(StatusCode::FORBIDDEN, &Fault::new("auth.admin")));
     }
     Ok(op)
 }
@@ -146,8 +197,7 @@ async fn prompt_info(cfg: &Config) -> Value {
             .and_then(|b| audio::wav_seconds(&b));
         list.push(json!({
             "key": p.key(),
-            "label": p.label(),
-            "custom": custom,
+                "custom": custom,
             "seconds": seconds,
         }));
     }
@@ -178,11 +228,14 @@ async fn admin_save_settings(
     };
     let active = match s.activate() {
         Ok(a) => a,
-        Err(e) => return err(StatusCode::BAD_REQUEST, e),
+        Err(e) => return fault(StatusCode::BAD_REQUEST, &e),
     };
     if let Err(e) = settings::save(&st.cfg.data_dir, &active.settings).await {
         tracing::warn!("{e}");
-        return err(StatusCode::INTERNAL_SERVER_ERROR, e);
+        return fault(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &Fault::with("settings.save", &[&e]),
+        );
     }
     tracing::info!("Einstellungen geändert durch {}", op.upn);
     st.hub.set_active(active);
@@ -200,9 +253,14 @@ async fn admin_get_prompt(
     let Some(p) = audio::Prompt::parse(&key) else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    match prompt_bytes(&st.cfg, p.file_stem()).await {
+    // ohne eigene Datei: eingebaute Ansage in der eingestellten Sprache
+    let name = match p {
+        audio::Prompt::Wartemusik => p.file_stem().to_string(),
+        _ => st.hub.active().prompt(p.file_stem()),
+    };
+    match prompt_bytes(&st.cfg, &name).await {
         Some(b) => ([(header::CONTENT_TYPE, "audio/wav")], b).into_response(),
-        None => err(StatusCode::NOT_FOUND, "Keine Datei vorhanden"),
+        None => fault(StatusCode::NOT_FOUND, &Fault::new("audio.missing")),
     }
 }
 
@@ -222,17 +280,22 @@ async fn admin_upload_prompt(
     let data = body.to_vec();
     let wav = match tokio::task::spawn_blocking(move || audio::convert(&data, p)).await {
         Ok(Ok(w)) => w,
-        Ok(Err(e)) => return err(StatusCode::BAD_REQUEST, e),
-        Err(_) => return err(StatusCode::INTERNAL_SERVER_ERROR, "Umwandlung abgebrochen"),
+        Ok(Err(e)) => return fault(StatusCode::BAD_REQUEST, &e),
+        Err(_) => {
+            return fault(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                &Fault::new("audio.aborted"),
+            )
+        }
     };
     if let Err(e) = audio::store(&uploaded_path(&st.cfg, p), &wav).await {
         tracing::warn!("Ansage nicht speicherbar: {e}");
-        return err(
+        return fault(
             StatusCode::INTERNAL_SERVER_ERROR,
-            format!("Datei nicht speicherbar: {e}"),
+            &Fault::with("audio.store", &[&e]),
         );
     }
-    tracing::info!("{} hochgeladen durch {}", p.label(), op.upn);
+    tracing::info!("Ansage {} hochgeladen durch {}", p.key(), op.upn);
     Json(prompt_info(&st.cfg).await).into_response()
 }
 
@@ -249,7 +312,7 @@ async fn admin_delete_prompt(
         return StatusCode::NOT_FOUND.into_response();
     };
     let _ = tokio::fs::remove_file(uploaded_path(&st.cfg, p)).await;
-    tracing::info!("{} gelöscht durch {}", p.label(), op.upn);
+    tracing::info!("Ansage {} gelöscht durch {}", p.key(), op.upn);
     Json(prompt_info(&st.cfg).await).into_response()
 }
 
@@ -296,7 +359,7 @@ async fn api_pickup(
     tracing::info!("{} übernimmt {id}", op.upn);
     match st.hub.pickup(&id, &op.oid, &op.name).await {
         Ok(()) => StatusCode::ACCEPTED.into_response(),
-        Err(e) => err(StatusCode::CONFLICT, e),
+        Err(e) => fault(StatusCode::CONFLICT, &e),
     }
 }
 
@@ -318,7 +381,7 @@ async fn api_transfer(
     };
     let target = match Target::parse(&req.target) {
         Ok(t) => t,
-        Err(e) => return err(StatusCode::BAD_REQUEST, e),
+        Err(e) => return fault(StatusCode::BAD_REQUEST, &e),
     };
     let label: String = req
         .label
@@ -330,7 +393,7 @@ async fn api_transfer(
     tracing::info!("{} leitet {id} weiter an {label}", op.upn);
     match st.hub.forward(&id, target, &label).await {
         Ok(()) => StatusCode::ACCEPTED.into_response(),
-        Err(e) => err(StatusCode::CONFLICT, e),
+        Err(e) => fault(StatusCode::CONFLICT, &e),
     }
 }
 
@@ -346,7 +409,7 @@ async fn api_hangup(
     tracing::info!("{} beendet {id}", op.upn);
     match st.hub.hangup(&id).await {
         Ok(()) => StatusCode::ACCEPTED.into_response(),
-        Err(e) => err(StatusCode::CONFLICT, e),
+        Err(e) => fault(StatusCode::CONFLICT, &e),
     }
 }
 

@@ -1,0 +1,8 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/teams/v1.25/MicrosoftTeams.Localization.schema.json",
+  "name.short": "Centralino",
+  "name.full": "Centralino telefonico",
+  "description.short": "Console del centralino: rispondere e trasferire chiamate",
+  "description.full": "Mostra la coda del bot telefonico. Rispondere alle chiamate, trasferirle direttamente a colleghi o numeri, contatti con presenza e calendario.",
+  "staticTabs[0].name": "Centralino"
+}

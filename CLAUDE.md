@@ -1,6 +1,6 @@
 # Regeln für dieses Repo
 
-- **Sprache:** Oberfläche, Doku und Code-Kommentare auf Deutsch, Schweizer Rechtschreibung (ss statt ß).
+- **Sprache:** Doku und Code-Kommentare auf Deutsch, Schweizer Rechtschreibung (ss statt ß). Die Oberfläche gibt es in Deutsch, Englisch, Französisch und Italienisch: Neue Texte immer in `spfx/src/webparts/vermittlung/i18n.ts` in allen vier Sprachen (der Build schlägt fehl, wenn eine fehlt), neue Fehler des Bots mit Code in `bot/src/fault.rs` und Übersetzung `err.<code>` in der Konsole. Eingebaute Ansagen in allen vier Sprachen.
 - **Keine Firmen- oder Providernamen** in Code, Konfiguration und Doku.
 - **Changelog-Pflicht:** Jede Änderung, die Nutzer oder Betrieb betrifft, kommt im selben Commit in `CHANGELOG.md` (Keep a Changelog, Abschnitte nur Neu / Geändert / Behoben / Sicherheit, Kopf `## [x.y.z] – JJJJ-MM-TT`).
 - **Version:** oberste Version im Changelog = `bot/Cargo.toml` (und `Cargo.lock`) = `spfx/package.json` = `spfx/config/package-solution.json` (vierstellig) = `teams/manifest.json`. SemVer: neue Funktion → Minor, Fehlerbehebung → Patch. Nach einer Versionsänderung `teams/TeamsSPFxApp.zip` neu packen.

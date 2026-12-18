@@ -1,0 +1,8 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/teams/v1.25/MicrosoftTeams.Localization.schema.json",
+  "name.short": "Standard",
+  "name.full": "Standard téléphonique",
+  "description.short": "Console de standard : prendre et transférer des appels",
+  "description.full": "Affiche la file d'attente du bot téléphonique. Prendre les appels, les transférer directement à des collègues ou à des numéros, contacts avec présence et calendrier.",
+  "staticTabs[0].name": "Standard"
+}

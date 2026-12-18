@@ -13,6 +13,8 @@ use symphonia::core::io::MediaSourceStream;
 use symphonia::core::meta::MetadataOptions;
 use symphonia::core::probe::Hint;
 
+use crate::fault::Fault;
+
 /// Grösste Datei, die hochgeladen werden darf
 pub const MAX_UPLOAD: usize = 25 * 1024 * 1024;
 /// Abtastrate der Ansagen
@@ -55,14 +57,6 @@ impl Prompt {
         }
     }
 
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Begruessung => "Begrüssung",
-            Self::Geschlossen => "Ansage ausserhalb der Öffnungszeiten",
-            Self::Wartemusik => "Eigene Wartemusik",
-        }
-    }
-
     fn max_seconds(self) -> f64 {
         match self {
             Self::Wartemusik => 180.0,
@@ -80,27 +74,25 @@ impl Prompt {
 }
 
 /// Datei dekodieren, auf Mono 16 kHz bringen, Stille kürzen, Lautstärke angleichen.
-pub fn convert(data: &[u8], kind: Prompt) -> Result<Vec<u8>, String> {
+pub fn convert(data: &[u8], kind: Prompt) -> Result<Vec<u8>, Fault> {
     if data.is_empty() {
-        return Err("Die Datei ist leer".into());
+        return Err(Fault::new("audio.empty"));
     }
     if data.len() > MAX_UPLOAD {
-        return Err("Die Datei ist grösser als 25 MB".into());
+        return Err(Fault::new("audio.too_big"));
     }
     let max = kind.max_seconds();
-    let label = kind.label();
     let (mono, rate) = decode(data, max)?;
     let mut samples = resample(&mono, rate, OUT_RATE);
     trim_silence(&mut samples, OUT_RATE);
     let secs = samples.len() as f64 / f64::from(OUT_RATE);
     if secs < 0.5 {
-        return Err(format!(
-            "{label}: kürzer als eine halbe Sekunde oder nur Stille"
-        ));
+        return Err(Fault::new("audio.too_short"));
     }
     if secs > max {
-        return Err(format!(
-            "{label}: {secs:.0} Sekunden lang, erlaubt sind höchstens {max:.0}"
+        return Err(Fault::with(
+            "audio.too_long",
+            &[&format!("{secs:.0}"), &format!("{max:.0}")],
         ));
     }
     normalize(&mut samples, kind.peak_db());
@@ -129,9 +121,8 @@ pub fn wav_seconds(data: &[u8]) -> Option<f64> {
     (bytes_per_sec > 0.0).then(|| (data.len() - 44) as f64 / bytes_per_sec)
 }
 
-fn decode(data: &[u8], max_seconds: f64) -> Result<(Vec<f32>, u32), String> {
-    let unsupported =
-        || "Dateiformat nicht erkannt. Erlaubt sind WAV, MP3, M4A/AAC, OGG und FLAC".to_string();
+fn decode(data: &[u8], max_seconds: f64) -> Result<(Vec<f32>, u32), Fault> {
+    let unsupported = || Fault::new("audio.unsupported");
     let mss = MediaSourceStream::new(Box::new(Cursor::new(data.to_vec())), Default::default());
     let probed = symphonia::default::get_probe()
         .format(
@@ -158,7 +149,7 @@ fn decode(data: &[u8], max_seconds: f64) -> Result<(Vec<f32>, u32), String> {
             Ok(p) => p,
             Err(SymError::IoError(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof => break,
             Err(SymError::ResetRequired) => break,
-            Err(e) => return Err(format!("Datei lässt sich nicht lesen: {e}")),
+            Err(e) => return Err(Fault::with("audio.unreadable", &[&e])),
         };
         if packet.track_id() != track_id {
             continue;
@@ -167,7 +158,7 @@ fn decode(data: &[u8], max_seconds: f64) -> Result<(Vec<f32>, u32), String> {
             Ok(d) => d,
             // Einzelne kaputte Pakete überspringen
             Err(SymError::DecodeError(_)) => continue,
-            Err(e) => return Err(format!("Datei lässt sich nicht dekodieren: {e}")),
+            Err(e) => return Err(Fault::with("audio.unreadable", &[&e])),
         };
         let spec = *decoded.spec();
         rate = spec.rate;
@@ -179,8 +170,12 @@ fn decode(data: &[u8], max_seconds: f64) -> Result<(Vec<f32>, u32), String> {
         }
         // Vor dem Kürzen der Stille etwas Spielraum lassen
         if rate > 0 && out.len() as f64 > f64::from(rate) * (max_seconds + 30.0) {
-            return Err(format!(
-                "Die Datei ist länger als {max_seconds:.0} Sekunden"
+            return Err(Fault::with(
+                "audio.too_long",
+                &[
+                    &format!("> {:.0}", max_seconds + 30.0),
+                    &format!("{max_seconds:.0}"),
+                ],
             ));
         }
     }

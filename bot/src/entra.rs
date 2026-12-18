@@ -7,6 +7,7 @@
 //!   Geprüft werden Signatur, Aussteller, Tenant, Scope `access`, die App-Rolle und – falls im Token
 //!   vorhanden – MFA (`amr`). Tokens aus SharePoint (Konsole) enthalten keinen amr-Claim.
 
+use crate::fault::Fault;
 use std::time::{Duration, Instant};
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD as B64URL, Engine};
@@ -367,14 +368,18 @@ impl Entra {
     }
 
     /// Prüft das Zugriffstoken der Konsole und liefert den Vermittler.
-    pub async fn verify_operator(&self, auth_header: Option<&str>) -> Result<Operator, String> {
-        let token = bearer(auth_header).ok_or("Nicht angemeldet")?;
+    pub async fn verify_operator(&self, auth_header: Option<&str>) -> Result<Operator, Fault> {
+        let token =
+            bearer(auth_header).ok_or_else(|| Fault::with("auth.token", &[&"nicht angemeldet"]))?;
         let aud = vec![self.client_id.clone(), format!("api://{}", self.client_id)];
         let iss = vec![
             format!("https://login.microsoftonline.com/{}/v2.0", self.tenant_id),
             format!("https://sts.windows.net/{}/", self.tenant_id),
         ];
-        let claims: AccessClaims = self.verify(token, false, &aud, &iss).await?;
+        let claims: AccessClaims = self
+            .verify(token, false, &aud, &iss)
+            .await
+            .map_err(|e| Fault::with("auth.token", &[&e]))?;
         check_operator(&self.tenant_id, claims)
     }
 }
@@ -416,15 +421,15 @@ fn verify_with<T: DeserializeOwned>(
 }
 
 /// Tenant, Scope, MFA und Rolle prüfen.
-pub fn check_operator(tenant_id: &str, c: AccessClaims) -> Result<Operator, String> {
+pub fn check_operator(tenant_id: &str, c: AccessClaims) -> Result<Operator, Fault> {
     if !c.tid.eq_ignore_ascii_case(tenant_id) {
-        return Err("Konto gehört nicht zum erlaubten Tenant".into());
+        return Err(Fault::new("auth.tenant"));
     }
     if !is_guid(&c.oid) {
-        return Err("Token ohne Benutzer-ID".into());
+        return Err(Fault::new("auth.user"));
     }
     if !c.scp.split(' ').any(|s| s == "access") {
-        return Err("Zugriffstoken ohne Scope «access»".into());
+        return Err(Fault::new("auth.scope"));
     }
     let upn = c
         .preferred_username
@@ -435,16 +440,11 @@ pub fn check_operator(tenant_id: &str, c: AccessClaims) -> Result<Operator, Stri
     // Fehlt amr ganz, gilt die MFA der Anmeldung am Tenant (z. B. Security Defaults).
     // Ist amr vorhanden, muss eine MFA-Methode darin stehen.
     if !c.amr.is_empty() && !c.amr.iter().any(|m| MFA_METHODS.contains(&m.as_str())) {
-        return Err(format!(
-            "Anmeldung ohne MFA ist nicht erlaubt (Methoden im Token: {})",
-            c.amr.join(", ")
-        ));
+        return Err(Fault::with("auth.mfa", &[&c.amr.join(", ")]));
     }
     let admin = c.roles.iter().any(|r| r == ROLE_ADMIN);
     if !admin && !c.roles.iter().any(|r| r == ROLE_OPERATOR) {
-        return Err(format!(
-            "Keine Berechtigung (Rolle {ROLE_OPERATOR} oder {ROLE_ADMIN} fehlt)"
-        ));
+        return Err(Fault::new("auth.role"));
     }
     Ok(Operator {
         admin,

@@ -19,6 +19,7 @@ use tokio::sync::Mutex;
 
 use crate::config::Config;
 use crate::entra::{is_guid, Entra};
+use crate::fault::Fault;
 use crate::settings::Active;
 
 const GRAPH: &str = "https://graph.microsoft.com/v1.0";
@@ -33,7 +34,7 @@ pub enum Target {
 }
 
 impl Target {
-    pub fn parse(s: &str) -> Result<Self, String> {
+    pub fn parse(s: &str) -> Result<Self, Fault> {
         let s = s.trim();
         if is_guid(s) {
             return Ok(Target::User(s.to_lowercase()));
@@ -51,9 +52,7 @@ impl Target {
         if digits.len() >= 6 && digits.len() <= 15 && digits.chars().all(|c| c.is_ascii_digit()) {
             Ok(Target::Phone(e164))
         } else {
-            Err(format!(
-                "«{s}» ist weder eine Benutzer-ID noch eine Nummer im Format +41…"
-            ))
+            Err(Fault::with("target.invalid", &[&s]))
         }
     }
 }
@@ -82,8 +81,8 @@ pub struct Call {
     pub phase: Phase,
     /// wohin gerade weitergeleitet wird
     pub transfer_to: Option<String>,
-    /// letzter Fehler (z. B. Weiterleitung abgelehnt)
-    pub error: Option<String>,
+    /// letzter Hinweis (z. B. Weiterleitung gescheitert), Code wird in der Konsole übersetzt
+    pub error: Option<Note>,
     #[serde(skip)]
     greeted: bool,
     /// Beginn der laufenden Weiterleitung (Unix-Sekunden)
@@ -94,12 +93,28 @@ pub struct Call {
 /// Nach so vielen Sekunden ohne Ergebnis gilt eine Weiterleitung als gescheitert.
 pub const TRANSFER_TIMEOUT: i64 = 60;
 
+/// Hinweis zu einem Anruf in der Warteschlange
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Note {
+    /// `unreachable` (Ziel nicht erreicht) oder ein Fehlercode wie `call.graph`
+    pub code: String,
+    /// Ziel der Weiterleitung, falls bekannt
+    pub target: String,
+    /// deutsche Meldung (Rückfall)
+    pub text: String,
+}
+
 /// Hinweis für die Konsole, wenn eine Weiterleitung nicht geklappt hat.
-fn transfer_hint(target: &str) -> String {
-    if target.is_empty() {
+fn transfer_hint(target: &str) -> Note {
+    let text = if target.is_empty() {
         "Weiterleitung nicht zustande gekommen – Anruf wartet wieder".into()
     } else {
         format!("{target} nicht erreicht – Anruf wartet wieder")
+    };
+    Note {
+        code: "unreachable".into(),
+        target: target.to_string(),
+        text,
     }
 }
 
@@ -305,7 +320,7 @@ impl Hub {
             "identity": identity,
         });
         if matches!(target, Target::Phone(_)) {
-            info["languageId"] = json!(self.cfg.language);
+            info["languageId"] = json!(self.active().language_id());
             info["region"] = json!(self.cfg.region);
         }
         let body = json!({
@@ -427,10 +442,14 @@ impl Hub {
                 };
                 match phase {
                     Phase::Waiting if !greeted => {
-                        self.play(id, &["begruessung", &self.hold()]).await
+                        let greeting = self.active().prompt("begruessung");
+                        self.play(id, &[&greeting, &self.hold()]).await
                     }
                     Phase::Waiting => self.play(id, &[&self.hold()]).await,
-                    Phase::Closed if !greeted => self.play(id, &["geschlossen"]).await,
+                    Phase::Closed if !greeted => {
+                        let closed = self.active().prompt("geschlossen");
+                        self.play(id, &[&closed]).await
+                    }
                     _ => {}
                 }
             }
@@ -470,15 +489,15 @@ impl Hub {
     // ---------- Aktionen ----------
 
     /// Leitet ein wartendes Gespräch weiter. `label` erscheint in der Konsole.
-    pub async fn transfer(&self, id: &str, target: Target, label: &str) -> Result<(), String> {
+    pub async fn transfer(&self, id: &str, target: Target, label: &str) -> Result<(), Fault> {
         {
             let mut calls = self.calls.lock().await;
-            let c = calls.get_mut(id).ok_or("Gespräch nicht mehr vorhanden")?;
+            let c = calls.get_mut(id).ok_or(Fault::new("call.gone"))?;
             if c.phase == Phase::Transferring {
-                return Err("Gespräch wird bereits weitergeleitet".into());
+                return Err(Fault::new("call.busy"));
             }
             if c.phase == Phase::Incoming {
-                return Err("Gespräch wird noch aufgebaut".into());
+                return Err(Fault::new("call.connecting"));
             }
             c.phase = Phase::Transferring;
             c.transfer_to = Some(label.to_string());
@@ -487,12 +506,17 @@ impl Hub {
         }
         tracing::info!("Weiterleitung {id} → {label}");
         if let Err(e) = self.transfer_graph(id, &target).await {
+            let e = Fault::with("call.graph", &[&e]);
             let mut calls = self.calls.lock().await;
             if let Some(c) = calls.get_mut(id) {
                 c.phase = Phase::Waiting;
                 c.transfer_to = None;
                 c.transfer_since = None;
-                c.error = Some(e.clone());
+                c.error = Some(Note {
+                    code: e.code.into(),
+                    target: label.to_string(),
+                    text: e.german(),
+                });
             }
             drop(calls);
             self.play(id, &[&self.hold()]).await;
@@ -501,24 +525,26 @@ impl Hub {
         Ok(())
     }
 
-    pub async fn pickup(&self, id: &str, operator_oid: &str, name: &str) -> Result<(), String> {
+    pub async fn pickup(&self, id: &str, operator_oid: &str, name: &str) -> Result<(), Fault> {
         self.transfer(id, Target::User(operator_oid.to_string()), name)
             .await?;
         self.count(|s| s.answered += 1).await;
         Ok(())
     }
 
-    pub async fn forward(&self, id: &str, target: Target, label: &str) -> Result<(), String> {
+    pub async fn forward(&self, id: &str, target: Target, label: &str) -> Result<(), Fault> {
         self.transfer(id, target, label).await?;
         self.count(|s| s.transferred += 1).await;
         Ok(())
     }
 
-    pub async fn hangup(&self, id: &str) -> Result<(), String> {
+    pub async fn hangup(&self, id: &str) -> Result<(), Fault> {
         if !self.calls.lock().await.contains_key(id) {
-            return Err("Gespräch nicht mehr vorhanden".into());
+            return Err(Fault::new("call.gone"));
         }
-        self.hangup_graph(id).await
+        self.hangup_graph(id)
+            .await
+            .map_err(|e| Fault::with("call.graph", &[&e]))
     }
 
     /// Hängende Weiterleitungen zurück in die Warteschlange, danach Überlauf.
@@ -550,7 +576,7 @@ impl Hub {
         }
 
         let a = self.active();
-        let (Some((target, _)), secs) = (a.overflow, a.settings.overflow_seconds) else {
+        let (Some((target, label)), secs) = (a.overflow, a.settings.overflow_seconds) else {
             return;
         };
         let due: Vec<String> = self
@@ -562,7 +588,7 @@ impl Hub {
             .map(|c| c.id.clone())
             .collect();
         for id in due {
-            match self.transfer(&id, target.clone(), "Überlauf").await {
+            match self.transfer(&id, target.clone(), &label).await {
                 Ok(()) => self.count(|s| s.overflow += 1).await,
                 Err(e) => tracing::warn!("Überlauf für {id}: {e}"),
             }
@@ -616,11 +642,11 @@ mod tests {
 
     #[test]
     fn hinweis_bei_gescheiterter_weiterleitung() {
-        assert_eq!(
-            transfer_hint("Matthias Hummler"),
-            "Matthias Hummler nicht erreicht – Anruf wartet wieder"
-        );
-        assert!(transfer_hint("").contains("nicht zustande"));
+        let n = transfer_hint("Anna Keller");
+        assert_eq!(n.code, "unreachable");
+        assert_eq!(n.target, "Anna Keller");
+        assert_eq!(n.text, "Anna Keller nicht erreicht – Anruf wartet wieder");
+        assert!(transfer_hint("").text.contains("nicht zustande"));
     }
 
     #[test]

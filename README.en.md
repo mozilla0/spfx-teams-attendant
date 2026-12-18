@@ -6,7 +6,7 @@ An open-source attendant console (operator console) for Microsoft Teams, built f
 
 Everything runs in Microsoft Teams. The number can come through Direct Routing (your own SBC) or a Calling Plan. No Windows server is needed: the bot uses service-hosted media and runs as a small Rust container.
 
-The user interface, announcements and in-app texts are in German (Swiss spelling). The code is easy to adapt to other languages.
+The console and settings are available in German, English, French and Italian (language from Teams). The built-in announcements come in the same four languages; the settings choose which one applies.
 
 ![Console: queue, selected call, contacts with presence and calendar](docs/screenshots/konsole.png)
 
@@ -171,7 +171,7 @@ The values in `deploy/.env` are the defaults. Once settings are saved in the con
 | `OVERFLOW_SECONDS`, `OVERFLOW_TARGET` | overflow after seconds (15–3600) to a user ID or `+41…`; empty target = off |
 | `CLOSED_TARGET` | target outside opening hours, empty = hang up after the announcement |
 | `HOLD_MUSIC` | `klavier`, `arpeggio` or `eigene` (your own file) |
-| `LANGUAGE`, `REGION` | for transfers to numbers, default `de-CH` / `CH` |
+| `LANGUAGE`, `REGION` | default language of the announcements (`de-CH` → German, `fr-CH`, `it-CH`, `en-…`) and region for transfers to numbers, default `de-CH` / `CH`; the language can be changed in the settings |
 
 ### Your own announcements
 
@@ -185,7 +185,7 @@ WAV files (16 kHz, mono, 16-bit PCM) in `deploy/prompts/` take precedence over t
 
 Convert: `ffmpeg -i announcement.mp3 -ar 16000 -ac 1 -c:a pcm_s16le begruessung.wav`
 
-The built-in announcements are generated with Piper (voice "Kerstin", German). The hold music is generated for this project and free to use (CC0).
+The built-in announcements are generated with [Piper](https://github.com/rhasspy/piper): German with the voice "Kerstin", Italian with "Paola" (voice data CC0), French with "Siwis" and English with "Alba" (voice data CC BY 4.0, University of Edinburgh). French, Italian and English are named `begruessung-fr.wav` etc.; your own `begruessung.wav` applies to all languages. The hold music is generated for this project and free to use (CC0).
 
 ## Operations
 

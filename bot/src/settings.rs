@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::calls::Target;
 use crate::config::Config;
+use crate::fault::Fault;
 use crate::hours::Hours;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -46,6 +47,26 @@ pub struct Settings {
     pub closed: Option<TargetSetting>,
     /// klavier, arpeggio oder eigene
     pub hold_music: String,
+    /// Sprache der eingebauten Ansagen und für Weiterleitungen an Nummern: de, fr, it, en
+    #[serde(default = "default_language")]
+    pub language: String,
+}
+
+/// Sprachen der Ansagen
+pub const LANGUAGES: [&str; 4] = ["de", "fr", "it", "en"];
+
+fn default_language() -> String {
+    "de".into()
+}
+
+/// Sprache aus LANGUAGE der .env (z. B. de-CH → de)
+fn language_of(tag: &str) -> String {
+    let l = tag.split(['-', '_']).next().unwrap_or("").to_lowercase();
+    if LANGUAGES.contains(&l.as_str()) {
+        l
+    } else {
+        default_language()
+    }
 }
 
 /// Geprüfte, direkt nutzbare Form der Einstellungen
@@ -60,12 +81,15 @@ pub struct Active {
     pub hold_prompt: String,
 }
 
-fn target(t: &Option<TargetSetting>, what: &str) -> Result<Option<(Target, String)>, String> {
+fn target(
+    t: &Option<TargetSetting>,
+    code: &'static str,
+) -> Result<Option<(Target, String)>, Fault> {
     match t {
         None => Ok(None),
         Some(t) if t.target.trim().is_empty() => Ok(None),
         Some(t) => {
-            let parsed = Target::parse(&t.target).map_err(|e| format!("{what}: {e}"))?;
+            let parsed = Target::parse(&t.target).map_err(|_| Fault::with(code, &[&t.target]))?;
             let label: String = t
                 .label
                 .chars()
@@ -104,40 +128,44 @@ impl Settings {
             overflow: t(&cfg.overflow_target),
             closed: t(&cfg.closed_target),
             hold_music: cfg.hold_music.trim_start_matches("wartemusik-").to_string(),
+            language: language_of(&cfg.language),
         }
     }
 
     /// Prüfen und in die nutzbare Form bringen
-    pub fn activate(self) -> Result<Active, String> {
+    pub fn activate(self) -> Result<Active, Fault> {
         let name = self.queue_name.trim().to_string();
         if name.is_empty() || name.chars().count() > 40 {
-            return Err("Name der Warteschlange: 1 bis 40 Zeichen".into());
+            return Err(Fault::new("settings.queue_name"));
         }
         let hours = Hours::from_week(self.always_open, &self.week)?;
         if self.holidays.len() > 100 {
-            return Err("Höchstens 100 Feiertage".into());
+            return Err(Fault::new("settings.holidays_max"));
         }
         let mut holidays = BTreeSet::new();
         for h in &self.holidays {
             let d = NaiveDate::parse_from_str(h.date.trim(), "%Y-%m-%d")
-                .map_err(|_| format!("Feiertag «{}»: Datum als JJJJ-MM-TT", h.date))?;
+                .map_err(|_| Fault::with("settings.holiday_date", &[&h.date]))?;
             if h.name.chars().count() > 60 {
-                return Err("Name eines Feiertags: höchstens 60 Zeichen".into());
+                return Err(Fault::new("settings.holiday_name"));
             }
             holidays.insert(d);
         }
         if !(15..=3600).contains(&self.overflow_seconds) {
-            return Err("Überlauf: zwischen 15 und 3600 Sekunden".into());
+            return Err(Fault::new("settings.overflow_range"));
         }
         let hold_prompt = match self.hold_music.as_str() {
             "klavier" => "wartemusik-klavier",
             "arpeggio" => "wartemusik-arpeggio",
             "eigene" => "wartemusik-eigene",
-            other => return Err(format!("Wartemusik «{other}» unbekannt")),
+            other => return Err(Fault::with("settings.hold_music", &[&other])),
         }
         .to_string();
-        let overflow = target(&self.overflow, "Überlauf")?;
-        let closed = target(&self.closed, "Ausserhalb der Öffnungszeiten")?;
+        if !LANGUAGES.contains(&self.language.as_str()) {
+            return Err(Fault::with("settings.language", &[&self.language]));
+        }
+        let overflow = target(&self.overflow, "settings.overflow_target")?;
+        let closed = target(&self.closed, "settings.closed_target")?;
         let mut settings = self;
         settings.queue_name = name;
         Ok(Active {
@@ -152,6 +180,24 @@ impl Settings {
 }
 
 impl Active {
+    /// Name der eingebauten Ansage in der eingestellten Sprache (Deutsch ohne Zusatz)
+    pub fn prompt(&self, base: &str) -> String {
+        match self.settings.language.as_str() {
+            "de" => base.to_string(),
+            l => format!("{base}-{l}"),
+        }
+    }
+
+    /// Sprache für Weiterleitungen an Nummern (Graph languageId)
+    pub fn language_id(&self) -> &'static str {
+        match self.settings.language.as_str() {
+            "fr" => "fr-CH",
+            "it" => "it-CH",
+            "en" => "en-GB",
+            _ => "de-CH",
+        }
+    }
+
     /// Geöffnet zu dieser Zeit (Feiertage sind geschlossen)
     pub fn is_open<T: TimeZone>(&self, now: &chrono::DateTime<T>) -> bool
     where
@@ -174,7 +220,7 @@ pub fn load(cfg: &Config) -> Active {
     if let Ok(text) = std::fs::read_to_string(&file) {
         match serde_json::from_str::<Settings>(&text)
             .map_err(|e| e.to_string())
-            .and_then(Settings::activate)
+            .and_then(|s| s.activate().map_err(|f| f.german()))
         {
             Ok(a) => return a,
             Err(e) => tracing::warn!("{} ungültig, nehme Vorgabe aus .env: {e}", file.display()),
@@ -222,6 +268,7 @@ mod tests {
             }),
             closed: None,
             hold_music: "klavier".into(),
+            language: "de".into(),
         }
     }
 
@@ -256,6 +303,23 @@ mod tests {
         assert!(s.activate().is_err());
         let mut s = base();
         s.queue_name = " ".into();
-        assert!(s.activate().is_err());
+        assert_eq!(s.activate().unwrap_err().code, "settings.queue_name");
+        let mut s = base();
+        s.language = "es".into();
+        assert_eq!(s.activate().unwrap_err().code, "settings.language");
+    }
+
+    #[test]
+    fn language_and_prompts() {
+        let a = base().activate().unwrap();
+        assert_eq!(a.prompt("begruessung"), "begruessung");
+        assert_eq!(a.language_id(), "de-CH");
+        let mut s = base();
+        s.language = "fr".into();
+        let a = s.activate().unwrap();
+        assert_eq!(a.prompt("begruessung"), "begruessung-fr");
+        assert_eq!(a.language_id(), "fr-CH");
+        assert_eq!(language_of("it-CH"), "it");
+        assert_eq!(language_of("es-ES"), "de");
     }
 }

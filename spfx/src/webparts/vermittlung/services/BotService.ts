@@ -1,4 +1,5 @@
 import { AadHttpClient, type HttpClientResponse } from '@microsoft/sp-http';
+import { t, tryT } from '../i18n';
 
 /** Phase eines Anrufs im Bot */
 export type Phase = 'incoming' | 'waiting' | 'transferring' | 'closed';
@@ -10,7 +11,15 @@ export interface ICall {
   arrived: number;
   phase: Phase;
   transfer_to?: string;
-  error?: string;
+  error?: ICallNote;
+}
+
+/** Hinweis zu einem Anruf, Code wird in der Konsole übersetzt */
+export interface ICallNote {
+  code: string;
+  target: string;
+  /** deutsche Meldung als Rückfall */
+  text: string;
 }
 
 export interface IStats {
@@ -56,11 +65,12 @@ export interface ISettings {
   overflow?: ITargetSetting;
   closed?: ITargetSetting;
   hold_music: string;
+  /** Sprache der Ansagen: de, fr, it, en */
+  language: string;
 }
 
 export interface IPromptInfo {
   key: string;
-  label: string;
   custom: boolean;
   seconds?: number;
 }
@@ -80,10 +90,14 @@ export class BotService {
 
   private async check(res: HttpClientResponse): Promise<void> {
     if (res.ok) return;
-    let msg = `Fehler ${res.status}`;
+    let msg = t('errHttp', res.status);
     try {
       const body = await res.json();
       if (body && typeof body.error === 'string') msg = body.error;
+      if (body && typeof body.code === 'string') {
+        const args: string[] = Array.isArray(body.args) ? body.args.map(String) : [];
+        msg = tryT(`err.${body.code}`, args) || msg;
+      }
     } catch {
       // Antwort ohne JSON
     }
