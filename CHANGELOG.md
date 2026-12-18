@@ -2,6 +2,12 @@
 
 Alle nennenswerten Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.3.3] – 2026-12-18
+
+### Behoben
+
+- Bot: Scheitert eine Weiterleitung, steht der Grund von Microsoft (Code, Subcode, Meldung) im Log. Mit `RUST_LOG=attendant_bot=debug` schreibt der Bot jede Meldung der Calling-Plattform gekürzt mit.
+
 ## [0.3.2] – 2026-12-18
 
 ### Behoben

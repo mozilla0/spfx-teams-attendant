@@ -364,6 +364,12 @@ impl Hub {
                         let msg = data["resultInfo"]["message"]
                             .as_str()
                             .unwrap_or("abgelehnt");
+                        tracing::warn!(
+                            "Weiterleitung {id} an {} gescheitert: code {} subcode {} – {msg}",
+                            c.transfer_to.clone().unwrap_or_default(),
+                            data["resultInfo"]["code"],
+                            data["resultInfo"]["subcode"]
+                        );
                         c.error = Some(format!(
                             "Weiterleitung an {} gescheitert: {msg}",
                             c.transfer_to.clone().unwrap_or_default()
