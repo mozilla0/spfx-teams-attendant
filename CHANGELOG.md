@@ -2,6 +2,13 @@
 
 Alle nennenswerten Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.2.3] – 2026-12-18
+
+### Behoben
+
+- Fehlt der MFA-Nachweis im Token der Konsole, nennt die Meldung jetzt die Anmeldemethoden im Token und den Weg zur Lösung (Conditional Access für die App «Vermittlung»).
+- README: Conditional Access als eigener Einrichtungsschritt; Hinweise für «Access is denied» beim Setzen der Tenant-Eigenschaften.
+
 ## [0.2.2] – 2026-12-18
 
 ### Behoben

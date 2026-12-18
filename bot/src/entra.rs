@@ -426,7 +426,14 @@ pub fn check_operator(tenant_id: &str, c: AccessClaims) -> Result<Operator, Stri
         .or(c.unique_name)
         .unwrap_or_default();
     if !c.amr.iter().any(|m| MFA_METHODS.contains(&m.as_str())) {
-        return Err("Anmeldung ohne MFA ist nicht erlaubt".into());
+        return Err(format!(
+            "Anmeldung ohne MFA ist nicht erlaubt (Methoden im Token: {}). Conditional-Access-Richtlinie «MFA erforderlich» für die App «Vermittlung» einrichten (siehe README).",
+            if c.amr.is_empty() {
+                "keine".to_string()
+            } else {
+                c.amr.join(", ")
+            }
+        ));
     }
     if !c.roles.iter().any(|r| r == ROLE_OPERATOR) {
         return Err(format!("Keine Berechtigung (Rolle {ROLE_OPERATOR} fehlt)"));

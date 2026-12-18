@@ -47,8 +47,8 @@ Weitere Grenzen:
 1. Neue App-Registrierung, Name **«Vermittlung»** (der Name muss so lauten, die Konsole fordert ihre Berechtigung unter diesem Namen an), Konten nur in diesem Organisationsverzeichnis.
 2. **Kein Client-Secret anlegen.** Der Bot meldet sich nur mit Zertifikat an (Schritt 2).
 3. API-Scope `access`, App-Rolle `Vermittlung.Operator` und die Graph-Berechtigungen `Calls.Initiate.All` und `Calls.JoinGroupCall.All` setzt `scripts/setup.ps1` (Schritt 4).
-4. App-Logo: unter «Branding & Eigenschaften» `assets/entra-app-logo.png` hochladen (215 × 215 px).
-5. Conditional Access: Richtlinie «MFA erforderlich» für die Cloud-App «Vermittlung». Der Bot lehnt Zugriffe ohne MFA (`amr`) ab.
+4. Conditional Access: Richtlinie «MFA erforderlich» für die Cloud-App «Vermittlung» (Benutzer: Gruppe der Vermittler). Ohne diese Richtlinie fehlt der MFA-Nachweis (`amr`) im Token, das SharePoint für die Konsole holt, und der Bot meldet «Anmeldung ohne MFA ist nicht erlaubt». Nach dem Einrichten in Teams ab- und wieder anmelden.
+5. App-Logo: unter «Branding & Eigenschaften» `assets/entra-app-logo.png` hochladen (215 × 215 px).
 
 ### 2. Bot auf dem Server
 
@@ -112,6 +112,13 @@ Das Skript:
 - weist die kostenlose Lizenz «Microsoft Teams Phone Resource Account» zu;
 - setzt Direct-Routing-Nummer und Voice-Routing-Richtlinie;
 - setzt die Tenant-Eigenschaften `VermittlungBotUrl` und `VermittlungApiResource` für die Teams-App.
+
+Meldet `Set-PnPStorageEntity` «Access is denied», fehlen auf dem App-Katalog die Rechte: Konto als Websitesammlungsadministrator eintragen und benutzerdefinierte Skripts erlauben (im Admin Center verbunden):
+
+```powershell
+Set-PnPTenantSite -Identity https://contoso.sharepoint.com/sites/appcatalog -Owners "admin@contoso.onmicrosoft.com"
+Set-PnPTenantSite -Identity https://contoso.sharepoint.com/sites/appcatalog -DenyAddAndCustomizePages:$false
+```
 
 Es kann mehrfach laufen. Kann Teams die Nummer noch nicht zuweisen, weil die Lizenz noch nicht verteilt ist, nach etwa 15 Minuten erneut starten.
 
