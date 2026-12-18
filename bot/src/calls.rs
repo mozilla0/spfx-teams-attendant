@@ -284,6 +284,10 @@ impl Hub {
             return;
         };
         for n in items {
+            if tracing::enabled!(tracing::Level::DEBUG) {
+                let raw = n.to_string();
+                tracing::debug!("Meldung: {}", raw.chars().take(1500).collect::<String>());
+            }
             let url = n["resourceUrl"].as_str().unwrap_or_default();
             let Some(id) = call_id(url) else { continue };
             let data = &n["resourceData"];
