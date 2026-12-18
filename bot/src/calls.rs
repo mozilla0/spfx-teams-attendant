@@ -1,14 +1,17 @@
-//! Warteschlange und Gesprächssteuerung über die Calling-API von Microsoft Graph.
+//! Warteschlangen und Gesprächssteuerung über die Calling-API von Microsoft Graph.
 //!
-//! Ablauf eines Anrufs auf dem Ressourcenkonto:
-//! 1. `incoming` → der Bot nimmt an (Medien bleiben bei Microsoft, service-hosted media).
-//! 2. `established` → Begrüssung, danach Wartemusik in Schleife. Der Anruf steht in der Warteschlange.
+//! Ablauf eines Anrufs auf einem Ressourcenkonto:
+//! 1. `incoming` → der Bot bestimmt die Warteschlange (über das Ressourcenkonto) und nimmt an
+//!    (Medien bleiben bei Microsoft, service-hosted media).
+//! 2. `established` → hat die Warteschlange mehrere Sprachen, zuerst das Sprachmenü
+//!    (Taste 1, 2, …). Danach Begrüssung und Wartemusik in Schleife.
 //! 3. Der Vermittler übernimmt oder leitet weiter: Der Bot übergibt das Gespräch per Transfer
 //!    (an einen Teams-Benutzer oder eine Telefonnummer) und ist danach nicht mehr beteiligt.
-//! 4. Ausserhalb der Öffnungszeiten: Ansage, danach Weiterleitung an das Ziel oder Auflegen.
+//! 4. Ausserhalb der Öffnungszeiten: Ansage, danach Weiterleitung, Combox oder Auflegen.
 //! 5. Wartet ein Anruf länger als die Überlaufzeit, wird er an das Überlaufziel weitergeleitet.
+//! 6. Legt ein Anrufer in der Warteschlange auf, kommt er auf die Rückrufliste.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -17,12 +20,20 @@ use serde::Serialize;
 use serde_json::{json, Value};
 use tokio::sync::Mutex;
 
+use crate::callbacks::{self, Kind, Store};
 use crate::config::Config;
 use crate::entra::{is_guid, Entra};
 use crate::fault::Fault;
-use crate::settings::Active;
+use crate::settings::{language_id, prompt_name, Active};
 
 const GRAPH: &str = "https://graph.microsoft.com/v1.0";
+
+/// Nach so vielen Sekunden ohne Ergebnis gilt eine Weiterleitung als gescheitert.
+pub const TRANSFER_TIMEOUT: i64 = 60;
+/// So lange wartet das Sprachmenü auf eine Taste (ab Beginn der Ansage)
+pub const MENU_TIMEOUT: i64 = 20;
+/// Höchstdauer einer Nachricht in der Combox
+pub const VOICEMAIL_SECONDS: u32 = 120;
 
 /// Ziel einer Weiterleitung
 #[derive(Clone, Debug, PartialEq)]
@@ -62,12 +73,16 @@ impl Target {
 pub enum Phase {
     /// angenommen, Verbindung wird aufgebaut
     Incoming,
+    /// Sprachmenü läuft, wartet auf eine Taste
+    Menu,
     /// in der Warteschlange, Wartemusik läuft
     Waiting,
     /// Weiterleitung läuft
     Transferring,
     /// ausserhalb der Öffnungszeiten, Ansage läuft
     Closed,
+    /// ausserhalb der Öffnungszeiten, Combox nimmt auf
+    Voicemail,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -79,19 +94,26 @@ pub struct Call {
     pub name: Option<String>,
     pub arrived: i64,
     pub phase: Phase,
+    /// Kennung der Warteschlange
+    pub queue: String,
+    /// Sprache der Ansagen für diesen Anruf
+    pub language: String,
     /// wohin gerade weitergeleitet wird
     pub transfer_to: Option<String>,
     /// letzter Hinweis (z. B. Weiterleitung gescheitert), Code wird in der Konsole übersetzt
     pub error: Option<Note>,
     #[serde(skip)]
     greeted: bool,
+    /// ausserhalb der Öffnungszeiten angekommen
+    #[serde(skip)]
+    closed: bool,
     /// Beginn der laufenden Weiterleitung (Unix-Sekunden)
     #[serde(skip)]
     transfer_since: Option<i64>,
+    /// Beginn des Sprachmenüs (Unix-Sekunden)
+    #[serde(skip)]
+    menu_since: Option<i64>,
 }
-
-/// Nach so vielen Sekunden ohne Ergebnis gilt eine Weiterleitung als gescheitert.
-pub const TRANSFER_TIMEOUT: i64 = 60;
 
 /// Hinweis zu einem Anruf in der Warteschlange
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -131,6 +153,8 @@ pub struct Stats {
     pub abandoned: u32,
     /// ausserhalb der Öffnungszeiten
     pub closed: u32,
+    /// Nachrichten in der Combox
+    pub voicemail: u32,
 }
 
 impl Stats {
@@ -142,8 +166,17 @@ impl Stats {
             overflow: 0,
             abandoned: 0,
             closed: 0,
+            voicemail: 0,
         }
     }
+}
+
+/// Ein Ressourcenkonto, das schon angerufen wurde (Hilfe beim Einrichten)
+#[derive(Clone, Debug, Serialize)]
+pub struct SeenEntry {
+    pub id: String,
+    pub name: String,
+    pub last: i64,
 }
 
 pub struct Hub {
@@ -154,6 +187,8 @@ pub struct Hub {
     stats: Mutex<Stats>,
     /// geltende Einstellungen (in der Konsole änderbar)
     active: std::sync::RwLock<Active>,
+    pub callbacks: Store,
+    seen: Mutex<BTreeMap<String, SeenEntry>>,
 }
 
 /// Gesprächs-ID aus `/communications/calls/{id}` oder `/app/calls/{id}/operations/…`
@@ -172,9 +207,43 @@ fn masked(n: &str) -> String {
     }
 }
 
+/// Angerufenes Ressourcenkonto aus der Meldung `incoming` (Objekt-ID und Anzeigename)
+fn entry_of(data: &Value) -> (String, String) {
+    let targets = data["targets"].as_array().cloned().unwrap_or_default();
+    for t in targets {
+        let ident = &t["identity"];
+        for kind in ["applicationInstance", "application"] {
+            if let Some(id) = ident[kind]["id"].as_str() {
+                let name = ident[kind]["displayName"]
+                    .as_str()
+                    .unwrap_or("")
+                    .to_string();
+                return (id.to_lowercase(), name);
+            }
+        }
+    }
+    (String::new(), String::new())
+}
+
+/// Taste aus einer Tonmeldung: tone1 → 1
+fn tone_digit(data: &Value) -> Option<usize> {
+    let tone = data["toneInfo"]["tone"].as_str()?;
+    tone.strip_prefix("tone")?.parse().ok()
+}
+
+/// Namen der Ansagen für das Sprachmenü, z. B. menu-fr-1, menu-de-2
+fn menu_prompts(languages: &[String]) -> Vec<String> {
+    languages
+        .iter()
+        .enumerate()
+        .map(|(i, l)| format!("menu-{l}-{}", i + 1))
+        .collect()
+}
+
 impl Hub {
     pub fn new(cfg: Arc<Config>, entra: Arc<Entra>, active: Active) -> Arc<Self> {
         let today = cfg.local_now().date_naive();
+        let callbacks = Store::load(&cfg.data_dir);
         Arc::new(Self {
             cfg,
             entra,
@@ -185,6 +254,8 @@ impl Hub {
             calls: Mutex::new(HashMap::new()),
             stats: Mutex::new(Stats::new(today)),
             active: std::sync::RwLock::new(active),
+            callbacks,
+            seen: Mutex::new(BTreeMap::new()),
         })
     }
 
@@ -198,19 +269,17 @@ impl Hub {
         *self.active.write().expect("Einstellungen") = a;
     }
 
+    /// Ressourcenkonten, die schon angerufen wurden
+    pub async fn seen_entries(&self) -> Vec<SeenEntry> {
+        self.seen.lock().await.values().cloned().collect()
+    }
+
     fn hold(&self) -> String {
         self.active
             .read()
             .expect("Einstellungen")
             .hold_prompt
             .clone()
-    }
-
-    fn is_open(&self) -> bool {
-        self.active
-            .read()
-            .expect("Einstellungen")
-            .is_open(&self.cfg.local_now())
     }
 
     // ---------- Graph ----------
@@ -270,10 +339,10 @@ impl Hub {
         .await
     }
 
-    async fn play(&self, id: &str, names: &[&str]) {
+    async fn play<S: AsRef<str>>(&self, id: &str, names: &[S]) {
         let body = json!({
             "clientContext": uuid::Uuid::new_v4().to_string(),
-            "prompts": names.iter().map(|n| self.prompt(n)).collect::<Vec<_>>(),
+            "prompts": names.iter().map(|n| self.prompt(n.as_ref())).collect::<Vec<_>>(),
         });
         if let Err(e) = self
             .graph(
@@ -287,6 +356,72 @@ impl Hub {
         }
     }
 
+    async fn cancel_media(&self, id: &str) {
+        let _ = self
+            .graph(
+                reqwest::Method::POST,
+                &format!("/communications/calls/{id}/cancelMediaProcessing"),
+                Some(json!({ "clientContext": uuid::Uuid::new_v4().to_string() })),
+            )
+            .await;
+    }
+
+    async fn subscribe_tones(&self, id: &str) {
+        if let Err(e) = self
+            .graph(
+                reqwest::Method::POST,
+                &format!("/communications/calls/{id}/subscribeToTone"),
+                Some(json!({ "clientContext": uuid::Uuid::new_v4().to_string() })),
+            )
+            .await
+        {
+            tracing::warn!("Tasten für {id} nicht abonniert: {e}");
+        }
+    }
+
+    /// Combox: Ansage, Signalton, Aufnahme bis 2 Minuten (Ende mit # oder Stille)
+    async fn record(&self, id: &str, prompt: &str) -> Result<(), String> {
+        let body = json!({
+            "clientContext": uuid::Uuid::new_v4().to_string(),
+            "prompts": [self.prompt(prompt)],
+            "bargeInAllowed": false,
+            "initialSilenceTimeoutInSeconds": 10,
+            "maxSilenceTimeoutInSeconds": 5,
+            "maxRecordDurationInSeconds": VOICEMAIL_SECONDS,
+            "playBeep": true,
+            "stopTones": ["#"],
+        });
+        self.graph(
+            reqwest::Method::POST,
+            &format!("/communications/calls/{id}/recordResponse"),
+            Some(body),
+        )
+        .await
+    }
+
+    /// Aufnahme der Combox herunterladen (Adresse und Token aus der Meldung)
+    async fn download(&self, location: &str, token: &str) -> Result<Vec<u8>, String> {
+        if !location.starts_with("https://") {
+            return Err("Aufnahme ohne https-Adresse".into());
+        }
+        let res = self
+            .http
+            .get(location)
+            .bearer_auth(token)
+            .timeout(Duration::from_secs(60))
+            .send()
+            .await
+            .map_err(|e| format!("Aufnahme nicht abrufbar: {e}"))?;
+        if !res.status().is_success() {
+            return Err(format!("Aufnahme nicht abrufbar: {}", res.status()));
+        }
+        let b = res.bytes().await.map_err(|e| e.to_string())?;
+        if b.len() > 20 * 1024 * 1024 {
+            return Err("Aufnahme zu gross".into());
+        }
+        Ok(b.to_vec())
+    }
+
     async fn hangup_graph(&self, id: &str) -> Result<(), String> {
         self.graph(
             reqwest::Method::DELETE,
@@ -296,15 +431,9 @@ impl Hub {
         .await
     }
 
-    async fn transfer_graph(&self, id: &str, target: &Target) -> Result<(), String> {
+    async fn transfer_graph(&self, id: &str, target: &Target, lang: &str) -> Result<(), String> {
         // laufende Ansage abbrechen, Fehler sind hier unkritisch
-        let _ = self
-            .graph(
-                reqwest::Method::POST,
-                &format!("/communications/calls/{id}/cancelMediaProcessing"),
-                Some(json!({ "clientContext": uuid::Uuid::new_v4().to_string() })),
-            )
-            .await;
+        self.cancel_media(id).await;
         let identity = match target {
             Target::User(oid) => json!({
                 "@odata.type": "#microsoft.graph.identitySet",
@@ -320,7 +449,7 @@ impl Hub {
             "identity": identity,
         });
         if matches!(target, Target::Phone(_)) {
-            info["languageId"] = json!(self.active().language_id());
+            info["languageId"] = json!(language_id(lang));
             info["region"] = json!(self.cfg.region);
         }
         let body = json!({
@@ -358,6 +487,11 @@ impl Hub {
                         self.on_prompt_done(&id).await;
                     }
                 }
+                "#microsoft.graph.recordOperation" => {
+                    if data["status"].as_str() == Some("completed") {
+                        self.on_recorded(&id, data).await;
+                    }
+                }
                 other => tracing::debug!("Benachrichtigung {other} für {id} ignoriert"),
             }
         }
@@ -370,111 +504,250 @@ impl Hub {
             if let Some(c) = gone {
                 let reason = data["resultInfo"]["message"].as_str().unwrap_or("");
                 tracing::info!("Gespräch {id} beendet ({:?}) {reason}", c.phase);
-                if c.phase == Phase::Waiting {
+                if matches!(c.phase, Phase::Waiting | Phase::Menu) && !c.closed {
                     self.count(|s| s.abandoned += 1).await;
+                    if !c.number.is_empty() {
+                        let waited = Utc::now().timestamp() - c.arrived;
+                        self.callbacks
+                            .add(&c.number, c.name, &c.queue, Kind::Abandoned, waited, None)
+                            .await;
+                    }
                 }
             }
             return;
         }
         match state {
-            "incoming" => {
-                let ident = &data["source"]["identity"];
-                let number = ident["phone"]["id"]
-                    .as_str()
-                    .unwrap_or_default()
-                    .to_string();
-                let name = ident["user"]["displayName"]
-                    .as_str()
-                    .or(ident["phone"]["displayName"].as_str())
-                    .map(str::to_string);
-                let open = self.is_open();
-                tracing::info!(
-                    "Eingehend {id} von {} ({})",
-                    masked(&number),
-                    if open { "offen" } else { "geschlossen" }
-                );
-                self.calls.lock().await.insert(
-                    id.to_string(),
-                    Call {
-                        id: id.to_string(),
-                        number,
-                        name,
-                        arrived: Utc::now().timestamp(),
-                        phase: if open { Phase::Incoming } else { Phase::Closed },
-                        transfer_to: None,
-                        error: None,
-                        greeted: false,
-                        transfer_since: None,
-                    },
-                );
-                if !open {
-                    self.count(|s| s.closed += 1).await;
-                }
-                if let Err(e) = self.answer(id).await {
-                    tracing::warn!("Annehmen von {id} fehlgeschlagen: {e}");
-                    self.calls.lock().await.remove(id);
-                }
-            }
+            "incoming" => self.on_incoming(id, data).await,
             "established" => {
-                let (phase, greeted) = {
-                    let mut calls = self.calls.lock().await;
-                    let Some(c) = calls.get_mut(id) else { return };
-                    if c.phase == Phase::Transferring {
-                        // Weiterleitung gescheitert: zurück in die Warteschlange
-                        let msg = data["resultInfo"]["message"]
-                            .as_str()
-                            .unwrap_or("abgelehnt");
-                        tracing::warn!(
-                            "Weiterleitung {id} an {} gescheitert: code {} subcode {} – {msg}",
-                            c.transfer_to.clone().unwrap_or_default(),
-                            data["resultInfo"]["code"],
-                            data["resultInfo"]["subcode"]
-                        );
-                        c.error = Some(transfer_hint(&c.transfer_to.take().unwrap_or_default()));
-                        c.transfer_since = None;
-                        c.phase = Phase::Waiting;
-                    } else if c.phase == Phase::Incoming {
-                        c.phase = Phase::Waiting;
-                    }
-                    let g = c.greeted;
-                    c.greeted = true;
-                    (c.phase, g)
-                };
-                match phase {
-                    Phase::Waiting if !greeted => {
-                        let greeting = self.active().prompt("begruessung");
-                        self.play(id, &[&greeting, &self.hold()]).await
-                    }
-                    Phase::Waiting => self.play(id, &[&self.hold()]).await,
-                    Phase::Closed if !greeted => {
-                        let closed = self.active().prompt("geschlossen");
-                        self.play(id, &[&closed]).await
-                    }
-                    _ => {}
+                if let Some(d) = tone_digit(data) {
+                    self.on_tone(id, d).await;
+                    return;
                 }
+                self.on_established(id, data).await;
             }
             other => tracing::debug!("Gespräch {id}: Zustand {other}"),
         }
     }
 
+    async fn on_incoming(self: &Arc<Self>, id: &str, data: &Value) {
+        let ident = &data["source"]["identity"];
+        let number = ident["phone"]["id"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string();
+        let name = ident["user"]["displayName"]
+            .as_str()
+            .or(ident["phone"]["displayName"].as_str())
+            .map(str::to_string);
+        let (entry, entry_name) = entry_of(data);
+        if !entry.is_empty() {
+            self.seen.lock().await.insert(
+                entry.clone(),
+                SeenEntry {
+                    id: entry.clone(),
+                    name: entry_name.clone(),
+                    last: Utc::now().timestamp(),
+                },
+            );
+        }
+        let a = self.active();
+        let q = a.queue_for(&entry);
+        let open = q.is_open(&self.cfg.local_now());
+        tracing::info!(
+            "Eingehend {id} von {} an «{}» ({entry}) → Warteschlange {} ({})",
+            masked(&number),
+            entry_name,
+            q.s.id,
+            if open { "offen" } else { "geschlossen" }
+        );
+        self.calls.lock().await.insert(
+            id.to_string(),
+            Call {
+                id: id.to_string(),
+                number,
+                name,
+                arrived: Utc::now().timestamp(),
+                phase: if open { Phase::Incoming } else { Phase::Closed },
+                queue: q.s.id.clone(),
+                language: q.language().to_string(),
+                transfer_to: None,
+                error: None,
+                greeted: false,
+                closed: !open,
+                transfer_since: None,
+                menu_since: None,
+            },
+        );
+        if !open {
+            self.count(|s| s.closed += 1).await;
+        }
+        if let Err(e) = self.answer(id).await {
+            tracing::warn!("Annehmen von {id} fehlgeschlagen: {e}");
+            self.calls.lock().await.remove(id);
+        }
+    }
+
+    async fn on_established(self: &Arc<Self>, id: &str, data: &Value) {
+        let a = self.active();
+        let (first, menu) = {
+            let mut calls = self.calls.lock().await;
+            let Some(c) = calls.get_mut(id) else { return };
+            if c.phase == Phase::Transferring {
+                // Weiterleitung gescheitert: zurück in die Warteschlange
+                let msg = data["resultInfo"]["message"]
+                    .as_str()
+                    .unwrap_or("abgelehnt");
+                tracing::warn!(
+                    "Weiterleitung {id} an {} gescheitert: code {} subcode {} – {msg}",
+                    c.transfer_to.clone().unwrap_or_default(),
+                    data["resultInfo"]["code"],
+                    data["resultInfo"]["subcode"]
+                );
+                c.error = Some(transfer_hint(&c.transfer_to.take().unwrap_or_default()));
+                c.transfer_since = None;
+                c.phase = Phase::Waiting;
+            }
+            let first = !c.greeted;
+            c.greeted = true;
+            let langs = a
+                .queue(&c.queue)
+                .map(|q| q.s.languages.clone())
+                .unwrap_or_default();
+            let menu = if first && langs.len() > 1 {
+                c.phase = Phase::Menu;
+                c.menu_since = Some(Utc::now().timestamp());
+                Some(langs)
+            } else {
+                None
+            };
+            (first, menu)
+        };
+        if let Some(langs) = menu {
+            self.subscribe_tones(id).await;
+            self.play(id, &menu_prompts(&langs)).await;
+        } else if first {
+            self.proceed(id).await;
+        } else {
+            let waiting = self.calls.lock().await.get(id).map(|c| c.phase) == Some(Phase::Waiting);
+            if waiting {
+                self.play(id, &[self.hold()]).await;
+            }
+        }
+    }
+
+    /// Taste im Sprachmenü
+    async fn on_tone(self: &Arc<Self>, id: &str, digit: usize) {
+        let a = self.active();
+        let chosen = {
+            let mut calls = self.calls.lock().await;
+            let Some(c) = calls.get_mut(id) else { return };
+            if c.phase != Phase::Menu {
+                return;
+            }
+            let Some(l) = a
+                .queue(&c.queue)
+                .and_then(|q| digit.checked_sub(1).and_then(|i| q.s.languages.get(i)))
+            else {
+                return;
+            };
+            c.language = l.clone();
+            c.menu_since = None;
+            l.clone()
+        };
+        tracing::info!("Gespräch {id}: Sprache {chosen} gewählt");
+        self.cancel_media(id).await;
+        self.proceed(id).await;
+    }
+
+    /// Nach dem Sprachmenü bzw. direkt: Warteschlange oder Ansage ausserhalb der Zeiten
+    async fn proceed(self: &Arc<Self>, id: &str) {
+        let a = self.active();
+        let (closed, lang, queue) = {
+            let mut calls = self.calls.lock().await;
+            let Some(c) = calls.get_mut(id) else { return };
+            c.menu_since = None;
+            c.phase = if c.closed {
+                Phase::Closed
+            } else {
+                Phase::Waiting
+            };
+            (c.closed, c.language.clone(), c.queue.clone())
+        };
+        let Some(q) = a.queue(&queue) else { return };
+        if !closed {
+            let greeting = prompt_name("begruessung", &lang);
+            self.play(id, &[greeting, self.hold()]).await;
+            return;
+        }
+        if q.s.voicemail {
+            if let Some(c) = self.calls.lock().await.get_mut(id) {
+                c.phase = Phase::Voicemail;
+            }
+            if let Err(e) = self.record(id, &prompt_name("combox", &lang)).await {
+                tracing::warn!("Combox für {id} nicht gestartet: {e}");
+                let _ = self.hangup_graph(id).await;
+            }
+        } else {
+            self.play(id, &[prompt_name("geschlossen", &lang)]).await;
+        }
+    }
+
     async fn on_prompt_done(self: &Arc<Self>, id: &str) {
-        let phase = self.calls.lock().await.get(id).map(|c| c.phase);
+        let (phase, queue) = match self.calls.lock().await.get(id) {
+            Some(c) => (c.phase, c.queue.clone()),
+            None => return,
+        };
         match phase {
             // Wartemusik in Schleife
-            Some(Phase::Waiting) => self.play(id, &[&self.hold()]).await,
-            Some(Phase::Closed) => match self.active().closed {
-                Some((t, label)) => {
-                    if let Err(e) = self.transfer(id, t, &label).await {
-                        tracing::warn!("{e}");
+            Phase::Waiting => self.play(id, &[self.hold()]).await,
+            Phase::Closed => {
+                let closed = self.active().queue(&queue).and_then(|q| q.closed.clone());
+                match closed {
+                    Some((t, label)) => {
+                        if let Err(e) = self.transfer(id, t, &label).await {
+                            tracing::warn!("{e}");
+                            let _ = self.hangup_graph(id).await;
+                        }
+                    }
+                    None => {
                         let _ = self.hangup_graph(id).await;
                     }
                 }
-                None => {
-                    let _ = self.hangup_graph(id).await;
-                }
-            },
+            }
             _ => {}
         }
+    }
+
+    /// Combox fertig: Aufnahme holen, auf die Rückrufliste setzen, auflegen
+    async fn on_recorded(self: &Arc<Self>, id: &str, data: &Value) {
+        let Some(c) = self.calls.lock().await.get(id).cloned() else {
+            return;
+        };
+        let location = data["recordingLocation"].as_str().unwrap_or_default();
+        let token = data["recordingAccessToken"].as_str().unwrap_or_default();
+        if !location.is_empty() {
+            match self.download(location, token).await {
+                Ok(audio) => {
+                    let secs = callbacks::wav_length(&audio);
+                    if secs >= 1.0 || audio.len() > 16_000 {
+                        self.count(|s| s.voicemail += 1).await;
+                        self.callbacks
+                            .add(
+                                &c.number,
+                                c.name.clone(),
+                                &c.queue,
+                                Kind::Voicemail,
+                                0,
+                                Some((&audio, secs)),
+                            )
+                            .await;
+                        tracing::info!("Nachricht von {} gespeichert", masked(&c.number));
+                    }
+                }
+                Err(e) => tracing::warn!("Combox {id}: {e}"),
+            }
+        }
+        let _ = self.hangup_graph(id).await;
     }
 
     async fn count(&self, f: impl FnOnce(&mut Stats)) {
@@ -490,22 +763,23 @@ impl Hub {
 
     /// Leitet ein wartendes Gespräch weiter. `label` erscheint in der Konsole.
     pub async fn transfer(&self, id: &str, target: Target, label: &str) -> Result<(), Fault> {
-        {
+        let lang = {
             let mut calls = self.calls.lock().await;
             let c = calls.get_mut(id).ok_or(Fault::new("call.gone"))?;
             if c.phase == Phase::Transferring {
                 return Err(Fault::new("call.busy"));
             }
-            if c.phase == Phase::Incoming {
+            if matches!(c.phase, Phase::Incoming | Phase::Menu) {
                 return Err(Fault::new("call.connecting"));
             }
             c.phase = Phase::Transferring;
             c.transfer_to = Some(label.to_string());
             c.transfer_since = Some(Utc::now().timestamp());
             c.error = None;
-        }
+            c.language.clone()
+        };
         tracing::info!("Weiterleitung {id} → {label}");
-        if let Err(e) = self.transfer_graph(id, &target).await {
+        if let Err(e) = self.transfer_graph(id, &target, &lang).await {
             let e = Fault::with("call.graph", &[&e]);
             let mut calls = self.calls.lock().await;
             if let Some(c) = calls.get_mut(id) {
@@ -519,22 +793,35 @@ impl Hub {
                 });
             }
             drop(calls);
-            self.play(id, &[&self.hold()]).await;
+            self.play(id, &[self.hold()]).await;
             return Err(e);
         }
         Ok(())
     }
 
+    async fn number_of(&self, id: &str) -> String {
+        self.calls
+            .lock()
+            .await
+            .get(id)
+            .map(|c| c.number.clone())
+            .unwrap_or_default()
+    }
+
     pub async fn pickup(&self, id: &str, operator_oid: &str, name: &str) -> Result<(), Fault> {
+        let number = self.number_of(id).await;
         self.transfer(id, Target::User(operator_oid.to_string()), name)
             .await?;
         self.count(|s| s.answered += 1).await;
+        self.callbacks.resolve_number(&number).await;
         Ok(())
     }
 
     pub async fn forward(&self, id: &str, target: Target, label: &str) -> Result<(), Fault> {
+        let number = self.number_of(id).await;
         self.transfer(id, target, label).await?;
         self.count(|s| s.transferred += 1).await;
+        self.callbacks.resolve_number(&number).await;
         Ok(())
     }
 
@@ -547,12 +834,12 @@ impl Hub {
             .map_err(|e| Fault::with("call.graph", &[&e]))
     }
 
-    /// Hängende Weiterleitungen zurück in die Warteschlange, danach Überlauf.
-    pub async fn tick(&self) {
+    /// Hängende Weiterleitungen zurück, Sprachmenü ohne Taste, danach Überlauf.
+    pub async fn tick(self: &Arc<Self>) {
         let now = Utc::now().timestamp();
-        let stuck: Vec<String> = {
+        let (stuck, menu_late): (Vec<String>, Vec<String>) = {
             let mut calls = self.calls.lock().await;
-            calls
+            let stuck = calls
                 .values_mut()
                 .filter(|c| {
                     c.phase == Phase::Transferring
@@ -569,26 +856,44 @@ impl Hub {
                     c.phase = Phase::Waiting;
                     c.id.clone()
                 })
-                .collect()
+                .collect();
+            let late = calls
+                .values()
+                .filter(|c| {
+                    c.phase == Phase::Menu && c.menu_since.is_some_and(|t| now - t >= MENU_TIMEOUT)
+                })
+                .map(|c| c.id.clone())
+                .collect();
+            (stuck, late)
         };
         for id in stuck {
-            self.play(&id, &[&self.hold()]).await;
+            self.play(&id, &[self.hold()]).await;
+        }
+        // Keine Taste gedrückt: Vorgabesprache
+        for id in menu_late {
+            self.cancel_media(&id).await;
+            self.proceed(&id).await;
         }
 
         let a = self.active();
-        let (Some((target, label)), secs) = (a.overflow, a.settings.overflow_seconds) else {
-            return;
-        };
-        let due: Vec<String> = self
+        let due: Vec<(String, String)> = self
             .calls
             .lock()
             .await
             .values()
-            .filter(|c| c.phase == Phase::Waiting && now - c.arrived >= secs as i64)
-            .map(|c| c.id.clone())
+            .filter(|c| c.phase == Phase::Waiting)
+            .filter_map(|c| {
+                let q = a.queue(&c.queue)?;
+                q.overflow.as_ref()?;
+                (now - c.arrived >= q.s.overflow_seconds as i64)
+                    .then(|| (c.id.clone(), c.queue.clone()))
+            })
             .collect();
-        for id in due {
-            match self.transfer(&id, target.clone(), &label).await {
+        for (id, queue) in due {
+            let Some((target, label)) = a.queue(&queue).and_then(|q| q.overflow.clone()) else {
+                continue;
+            };
+            match self.transfer(&id, target, &label).await {
                 Ok(()) => self.count(|s| s.overflow += 1).await,
                 Err(e) => tracing::warn!("Überlauf für {id}: {e}"),
             }
@@ -598,7 +903,7 @@ impl Hub {
     /// Zustand für die Konsole
     pub async fn snapshot(&self) -> Value {
         let a = self.active();
-        let open = a.is_open(&self.cfg.local_now());
+        let local = self.cfg.local_now();
         let mut list: Vec<Call> = self.calls.lock().await.values().cloned().collect();
         list.sort_by_key(|c| c.arrived);
         let now = Utc::now().timestamp();
@@ -609,29 +914,49 @@ impl Hub {
             .map(|c| now - c.arrived)
             .max()
             .unwrap_or(0);
+        let queues: Vec<Value> = a
+            .queues
+            .iter()
+            .map(|q| {
+                json!({
+                    "id": q.s.id,
+                    "name": q.s.name,
+                    "open": q.is_open(&local),
+                    "languages": q.s.languages,
+                    "voicemail": q.s.voicemail,
+                    "waiting": list.iter().filter(|c| c.queue == q.s.id && c.phase == Phase::Waiting).count(),
+                    "overflow_seconds": q.overflow.as_ref().map(|_| q.s.overflow_seconds),
+                    "overflow_label": q.overflow.as_ref().map(|o| o.1.clone()),
+                })
+            })
+            .collect();
         self.count(|_| {}).await;
         let stats = self.stats.lock().await.clone();
         json!({
-            "queue_name": a.settings.queue_name,
-            "open": open,
+            "queues": queues,
             "now": now,
             "calls": list,
             "waiting": waiting,
             "longest_wait": longest,
-            "overflow_seconds": a.overflow.as_ref().map(|_| a.settings.overflow_seconds),
-            "overflow_label": a.overflow.as_ref().map(|o| o.1.clone()),
             "stats": stats,
+            "callbacks": self.callbacks.open().await,
         })
     }
 }
 
-/// Startet den Überlauf-Takt
+/// Startet den Takt für Überlauf, Sprachmenü und Aufräumen
 pub fn spawn_ticker(hub: Arc<Hub>) {
     tokio::spawn(async move {
         let mut iv = tokio::time::interval(Duration::from_secs(5));
+        let mut n: u64 = 0;
         loop {
             iv.tick().await;
             hub.tick().await;
+            // stündlich alte Rückrufe löschen
+            if n.is_multiple_of(720) {
+                hub.callbacks.cleanup().await;
+            }
+            n += 1;
         }
     });
 }
@@ -685,5 +1010,29 @@ mod tests {
     fn masks_numbers() {
         assert_eq!(masked("+41791234567"), "+417…67");
         assert_eq!(masked("123"), "123");
+    }
+
+    #[test]
+    fn entry_tone_and_menu() {
+        let data = json!({
+            "targets": [{ "identity": { "applicationInstance": {
+                "id": "AAAAAAAA-bbbb-cccc-dddd-eeeeeeeeeeee", "displayName": "Filiale Bern" } } }]
+        });
+        let (id, name) = entry_of(&data);
+        assert_eq!(id, "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee");
+        assert_eq!(name, "Filiale Bern");
+        assert_eq!(entry_of(&json!({})).0, "");
+        assert_eq!(
+            tone_digit(&json!({ "toneInfo": { "tone": "tone2" } })),
+            Some(2)
+        );
+        assert_eq!(
+            tone_digit(&json!({ "toneInfo": { "tone": "pound" } })),
+            None
+        );
+        assert_eq!(
+            menu_prompts(&["fr".into(), "de".into()]),
+            vec!["menu-fr-1", "menu-de-2"]
+        );
     }
 }

@@ -5,6 +5,7 @@
 //! - `/api/…`: Schnittstelle für die Konsole (Zugriffstoken mit MFA und Rolle Vermittlung.Operator)
 
 mod audio;
+mod callbacks;
 mod calls;
 mod config;
 mod entra;
@@ -17,7 +18,7 @@ use std::sync::Arc;
 
 use axum::{
     body::Bytes,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::{header, HeaderMap, HeaderValue, Method, StatusCode},
     middleware::{self, Next},
     response::{IntoResponse, Response},
@@ -41,58 +42,48 @@ struct AppState {
 }
 
 /// Eingebaute Ansagen; eigene Dateien im PROMPT_DIR haben Vorrang.
-const PROMPTS: &[(&str, &[u8])] = &[
-    ("begruessung", include_bytes!("../prompts/begruessung.wav")),
-    ("geschlossen", include_bytes!("../prompts/geschlossen.wav")),
-    (
-        "begruessung-fr",
-        include_bytes!("../prompts/begruessung-fr.wav"),
-    ),
-    (
-        "geschlossen-fr",
-        include_bytes!("../prompts/geschlossen-fr.wav"),
-    ),
-    (
-        "weiterleitung-fr",
-        include_bytes!("../prompts/weiterleitung-fr.wav"),
-    ),
-    (
-        "begruessung-it",
-        include_bytes!("../prompts/begruessung-it.wav"),
-    ),
-    (
-        "geschlossen-it",
-        include_bytes!("../prompts/geschlossen-it.wav"),
-    ),
-    (
-        "weiterleitung-it",
-        include_bytes!("../prompts/weiterleitung-it.wav"),
-    ),
-    (
-        "begruessung-en",
-        include_bytes!("../prompts/begruessung-en.wav"),
-    ),
-    (
-        "geschlossen-en",
-        include_bytes!("../prompts/geschlossen-en.wav"),
-    ),
-    (
-        "weiterleitung-en",
-        include_bytes!("../prompts/weiterleitung-en.wav"),
-    ),
-    (
-        "weiterleitung",
-        include_bytes!("../prompts/weiterleitung.wav"),
-    ),
-    (
-        "wartemusik-klavier",
-        include_bytes!("../prompts/wartemusik-klavier.wav"),
-    ),
-    (
-        "wartemusik-arpeggio",
-        include_bytes!("../prompts/wartemusik-arpeggio.wav"),
-    ),
-];
+macro_rules! prompts {
+    ($($n:literal),* $(,)?) => {
+        &[$(($n, include_bytes!(concat!("../prompts/", $n, ".wav")))),*]
+    };
+}
+
+const PROMPTS: &[(&str, &[u8])] = prompts!(
+    "begruessung",
+    "begruessung-fr",
+    "begruessung-it",
+    "begruessung-en",
+    "geschlossen",
+    "geschlossen-fr",
+    "geschlossen-it",
+    "geschlossen-en",
+    "combox",
+    "combox-fr",
+    "combox-it",
+    "combox-en",
+    "weiterleitung",
+    "weiterleitung-fr",
+    "weiterleitung-it",
+    "weiterleitung-en",
+    "menu-de-1",
+    "menu-de-2",
+    "menu-de-3",
+    "menu-de-4",
+    "menu-fr-1",
+    "menu-fr-2",
+    "menu-fr-3",
+    "menu-fr-4",
+    "menu-it-1",
+    "menu-it-2",
+    "menu-it-3",
+    "menu-it-4",
+    "menu-en-1",
+    "menu-en-2",
+    "menu-en-3",
+    "menu-en-4",
+    "wartemusik-klavier",
+    "wartemusik-arpeggio",
+);
 
 fn err(status: StatusCode, msg: impl Into<String>) -> Response {
     (status, Json(json!({ "error": msg.into() }))).into_response()
@@ -149,24 +140,18 @@ async fn calling(State(st): State<AppState>, headers: HeaderMap, body: Bytes) ->
     StatusCode::ACCEPTED.into_response()
 }
 
-/// Ansage suchen: in der Konsole hochgeladen, dann PROMPT_DIR, dann eingebaut
+/// Ansage suchen: in der Konsole hochgeladen, dann PROMPT_DIR, dann eingebaut.
+/// Eigene Ansagen gelten je Sprache (begruessung = Deutsch, begruessung-fr = Französisch …).
 async fn prompt_bytes(cfg: &Config, name: &str) -> Option<Vec<u8>> {
-    // Eigene Ansagen gelten für alle Sprachen: begruessung-fr → zuerst begruessung.wav
-    let base = ["-fr", "-it", "-en"]
-        .iter()
-        .find_map(|l| name.strip_suffix(l))
-        .unwrap_or(name);
     let uploaded = std::path::Path::new(&cfg.data_dir)
         .join("prompts")
-        .join(format!("{base}.wav"));
+        .join(format!("{name}.wav"));
     if let Ok(b) = tokio::fs::read(&uploaded).await {
         return Some(b);
     }
-    for n in [name, base] {
-        let own = std::path::Path::new(&cfg.prompt_dir).join(format!("{n}.wav"));
-        if let Ok(b) = tokio::fs::read(&own).await {
-            return Some(b);
-        }
+    let own = std::path::Path::new(&cfg.prompt_dir).join(format!("{name}.wav"));
+    if let Ok(b) = tokio::fs::read(&own).await {
+        return Some(b);
     }
     PROMPTS
         .iter()
@@ -174,10 +159,25 @@ async fn prompt_bytes(cfg: &Config, name: &str) -> Option<Vec<u8>> {
         .map(|(_, b)| b.to_vec())
 }
 
-fn uploaded_path(cfg: &Config, p: audio::Prompt) -> std::path::PathBuf {
+fn uploaded_path(cfg: &Config, p: audio::Prompt, lang: &str) -> std::path::PathBuf {
     std::path::Path::new(&cfg.data_dir)
         .join("prompts")
-        .join(format!("{}.wav", p.file_stem()))
+        .join(format!("{}.wav", p.file_stem(lang)))
+}
+
+#[derive(Deserialize)]
+struct LangQuery {
+    lang: Option<String>,
+}
+
+/// Sprache aus ?lang=…, unbekannt → Deutsch
+fn lang_of(q: &LangQuery) -> String {
+    let l = q.lang.as_deref().unwrap_or("de");
+    if settings::LANGUAGES.contains(&l) {
+        l.to_string()
+    } else {
+        "de".into()
+    }
 }
 
 async fn admin(st: &AppState, h: &HeaderMap) -> Result<Operator, Response> {
@@ -188,18 +188,29 @@ async fn admin(st: &AppState, h: &HeaderMap) -> Result<Operator, Response> {
     Ok(op)
 }
 
+/// Ansagen je Sprache (Wartemusik einmal, mit Sprache «»)
 async fn prompt_info(cfg: &Config) -> Value {
     let mut list = Vec::new();
     for p in audio::PROMPTS {
-        let custom = tokio::fs::metadata(uploaded_path(cfg, p)).await.is_ok();
-        let seconds = prompt_bytes(cfg, p.file_stem())
-            .await
-            .and_then(|b| audio::wav_seconds(&b));
-        list.push(json!({
-            "key": p.key(),
+        let langs: Vec<&str> = if p.spoken() {
+            settings::LANGUAGES.to_vec()
+        } else {
+            vec![""]
+        };
+        for lang in langs {
+            let custom = tokio::fs::metadata(uploaded_path(cfg, p, lang))
+                .await
+                .is_ok();
+            let seconds = prompt_bytes(cfg, &p.file_stem(lang))
+                .await
+                .and_then(|b| audio::wav_seconds(&b));
+            list.push(json!({
+                "key": p.key(),
+                "lang": lang,
                 "custom": custom,
-            "seconds": seconds,
-        }));
+                "seconds": seconds,
+            }));
+        }
     }
     json!(list)
 }
@@ -213,6 +224,7 @@ async fn admin_get_settings(State(st): State<AppState>, headers: HeaderMap) -> R
         "settings": a.settings,
         "prompts": prompt_info(&st.cfg).await,
         "timezone": st.cfg.tz.name(),
+        "entries": st.hub.seen_entries().await,
     }))
     .into_response()
 }
@@ -246,6 +258,7 @@ async fn admin_get_prompt(
     State(st): State<AppState>,
     headers: HeaderMap,
     Path(key): Path<String>,
+    Query(q): Query<LangQuery>,
 ) -> Response {
     if let Err(r) = admin(&st, &headers).await {
         return r;
@@ -253,12 +266,7 @@ async fn admin_get_prompt(
     let Some(p) = audio::Prompt::parse(&key) else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    // ohne eigene Datei: eingebaute Ansage in der eingestellten Sprache
-    let name = match p {
-        audio::Prompt::Wartemusik => p.file_stem().to_string(),
-        _ => st.hub.active().prompt(p.file_stem()),
-    };
-    match prompt_bytes(&st.cfg, &name).await {
+    match prompt_bytes(&st.cfg, &p.file_stem(&lang_of(&q))).await {
         Some(b) => ([(header::CONTENT_TYPE, "audio/wav")], b).into_response(),
         None => fault(StatusCode::NOT_FOUND, &Fault::new("audio.missing")),
     }
@@ -268,6 +276,7 @@ async fn admin_upload_prompt(
     State(st): State<AppState>,
     headers: HeaderMap,
     Path(key): Path<String>,
+    Query(q): Query<LangQuery>,
     body: Bytes,
 ) -> Response {
     let op = match admin(&st, &headers).await {
@@ -288,14 +297,15 @@ async fn admin_upload_prompt(
             )
         }
     };
-    if let Err(e) = audio::store(&uploaded_path(&st.cfg, p), &wav).await {
+    let lang = lang_of(&q);
+    if let Err(e) = audio::store(&uploaded_path(&st.cfg, p, &lang), &wav).await {
         tracing::warn!("Ansage nicht speicherbar: {e}");
         return fault(
             StatusCode::INTERNAL_SERVER_ERROR,
             &Fault::with("audio.store", &[&e]),
         );
     }
-    tracing::info!("Ansage {} hochgeladen durch {}", p.key(), op.upn);
+    tracing::info!("Ansage {} ({lang}) hochgeladen durch {}", p.key(), op.upn);
     Json(prompt_info(&st.cfg).await).into_response()
 }
 
@@ -303,6 +313,7 @@ async fn admin_delete_prompt(
     State(st): State<AppState>,
     headers: HeaderMap,
     Path(key): Path<String>,
+    Query(q): Query<LangQuery>,
 ) -> Response {
     let op = match admin(&st, &headers).await {
         Ok(o) => o,
@@ -311,8 +322,9 @@ async fn admin_delete_prompt(
     let Some(p) = audio::Prompt::parse(&key) else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    let _ = tokio::fs::remove_file(uploaded_path(&st.cfg, p)).await;
-    tracing::info!("Ansage {} gelöscht durch {}", p.key(), op.upn);
+    let lang = lang_of(&q);
+    let _ = tokio::fs::remove_file(uploaded_path(&st.cfg, p, &lang)).await;
+    tracing::info!("Ansage {} ({lang}) gelöscht durch {}", p.key(), op.upn);
     Json(prompt_info(&st.cfg).await).into_response()
 }
 
@@ -320,7 +332,10 @@ async fn prompt(State(st): State<AppState>, Path(file): Path<String>) -> Respons
     let Some(name) = file.strip_suffix(".wav") else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    if !name.chars().all(|c| c.is_ascii_lowercase() || c == '-') {
+    if !name
+        .chars()
+        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+    {
         return StatusCode::NOT_FOUND.into_response();
     }
     let Some(bytes) = prompt_bytes(&st.cfg, name).await else {
@@ -410,6 +425,59 @@ async fn api_hangup(
     match st.hub.hangup(&id).await {
         Ok(()) => StatusCode::ACCEPTED.into_response(),
         Err(e) => fault(StatusCode::CONFLICT, &e),
+    }
+}
+
+/// Rückruf als erledigt markieren
+async fn api_callback_done(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Response {
+    let op = match operator(&st, &headers).await {
+        Ok(o) => o,
+        Err(r) => return r,
+    };
+    if st.hub.callbacks.done(&id, &op.upn).await {
+        tracing::info!("Rückruf {id} erledigt durch {}", op.upn);
+        StatusCode::NO_CONTENT.into_response()
+    } else {
+        fault(StatusCode::NOT_FOUND, &Fault::new("callback.gone"))
+    }
+}
+
+/// Nachricht aus der Combox anhören
+async fn api_callback_audio(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Response {
+    let op = match operator(&st, &headers).await {
+        Ok(o) => o,
+        Err(r) => return r,
+    };
+    let known = st.hub.callbacks.get(&id).await;
+    let Some(path) = known.and_then(|_| st.hub.callbacks.audio_path(&id)) else {
+        return fault(StatusCode::NOT_FOUND, &Fault::new("callback.gone"));
+    };
+    match tokio::fs::read(&path).await {
+        Ok(b) => {
+            tracing::info!("Nachricht {id} angehört durch {}", op.upn);
+            let kind = if b.starts_with(b"OggS") {
+                "audio/ogg"
+            } else {
+                "audio/wav"
+            };
+            (
+                [
+                    (header::CONTENT_TYPE, kind),
+                    (header::CACHE_CONTROL, "no-store"),
+                ],
+                b,
+            )
+                .into_response()
+        }
+        Err(_) => fault(StatusCode::NOT_FOUND, &Fault::new("audio.missing")),
     }
 }
 
@@ -511,6 +579,8 @@ async fn main() {
         .route("/api/calls/{id}/pickup", post(api_pickup))
         .route("/api/calls/{id}/transfer", post(api_transfer))
         .route("/api/calls/{id}/hangup", post(api_hangup))
+        .route("/api/callbacks/{id}/done", post(api_callback_done))
+        .route("/api/callbacks/{id}/audio", get(api_callback_audio))
         .route(
             "/api/admin/settings",
             get(admin_get_settings).post(admin_save_settings),

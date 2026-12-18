@@ -1,19 +1,30 @@
 //! Einstellungen der Vermittlung, in der Konsole änderbar (Rolle Vermittlung.Admin).
 //!
-//! Die Werte aus der .env sind die Vorgabe. Sobald in der Konsole gespeichert wird,
-//! gilt die Datei settings.json im Datenverzeichnis.
+//! Es gibt eine oder mehrere Warteschlangen. Jede gehört zu einem Ressourcenkonto
+//! (Eingang, Objekt-ID der Anwendungsinstanz) und hat eigene Sprachen, Öffnungszeiten,
+//! Feiertage, Überlauf und Verhalten ausserhalb der Öffnungszeiten (Weiterleitung,
+//! Combox oder Auflegen). Die Wartemusik gilt für alle.
+//!
+//! Die Werte aus der .env sind die Vorgabe (eine Warteschlange). Sobald in der Konsole
+//! gespeichert wird, gilt die Datei settings.json im Datenverzeichnis. Eine Datei im
+//! früheren Format (nur eine Warteschlange) wird beim Laden übernommen.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use chrono::{Datelike, NaiveDate, TimeZone};
-use chrono_tz::Tz;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::calls::Target;
 use crate::config::Config;
 use crate::fault::Fault;
 use crate::hours::Hours;
+
+/// Sprachen der Ansagen
+pub const LANGUAGES: [&str; 4] = ["de", "fr", "it", "en"];
+/// Höchstzahl Warteschlangen
+pub const MAX_QUEUES: usize = 20;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Holiday {
@@ -33,8 +44,16 @@ pub struct TargetSetting {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
-pub struct Settings {
-    pub queue_name: String,
+pub struct QueueSettings {
+    /// kurzer Schlüssel, z. B. «zentrale» (a–z, 0–9, -)
+    pub id: String,
+    pub name: String,
+    /// Objekt-ID des Ressourcenkontos; leer = alle Anrufe, die keiner anderen Warteschlange gehören
+    #[serde(default)]
+    pub entry: String,
+    /// Sprachen der Ansagen, die erste ist die Vorgabe; mehr als eine = Sprachmenü
+    #[serde(default = "default_languages")]
+    pub languages: Vec<String>,
     pub always_open: bool,
     /// Mo bis So, je Liste von [von, bis] als «HH:MM»
     pub week: Vec<Vec<[String; 2]>>,
@@ -43,20 +62,45 @@ pub struct Settings {
     pub overflow_seconds: u64,
     #[serde(default)]
     pub overflow: Option<TargetSetting>,
+    /// Ziel ausserhalb der Öffnungszeiten (nach der Ansage)
     #[serde(default)]
     pub closed: Option<TargetSetting>,
-    /// klavier, arpeggio oder eigene
-    pub hold_music: String,
-    /// Sprache der eingebauten Ansagen und für Weiterleitungen an Nummern: de, fr, it, en
-    #[serde(default = "default_language")]
-    pub language: String,
+    /// Ausserhalb der Öffnungszeiten eine Nachricht aufnehmen (hat Vorrang vor `closed`)
+    #[serde(default)]
+    pub voicemail: bool,
 }
 
-/// Sprachen der Ansagen
-pub const LANGUAGES: [&str; 4] = ["de", "fr", "it", "en"];
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Settings {
+    pub queues: Vec<QueueSettings>,
+    /// klavier, arpeggio oder eigene
+    pub hold_music: String,
+}
+
+/// Früheres Format (eine Warteschlange), wird beim Laden übernommen
+#[derive(Deserialize)]
+struct Legacy {
+    queue_name: String,
+    always_open: bool,
+    week: Vec<Vec<[String; 2]>>,
+    #[serde(default)]
+    holidays: Vec<Holiday>,
+    overflow_seconds: u64,
+    #[serde(default)]
+    overflow: Option<TargetSetting>,
+    #[serde(default)]
+    closed: Option<TargetSetting>,
+    hold_music: String,
+    #[serde(default = "default_language")]
+    language: String,
+}
 
 fn default_language() -> String {
     "de".into()
+}
+
+fn default_languages() -> Vec<String> {
+    vec![default_language()]
 }
 
 /// Sprache aus LANGUAGE der .env (z. B. de-CH → de)
@@ -69,14 +113,39 @@ fn language_of(tag: &str) -> String {
     }
 }
 
-/// Geprüfte, direkt nutzbare Form der Einstellungen
+/// Sprache für Weiterleitungen an Nummern (Graph languageId)
+pub fn language_id(lang: &str) -> &'static str {
+    match lang {
+        "fr" => "fr-CH",
+        "it" => "it-CH",
+        "en" => "en-GB",
+        _ => "de-CH",
+    }
+}
+
+/// Name einer eingebauten Ansage in einer Sprache (Deutsch ohne Zusatz)
+pub fn prompt_name(base: &str, lang: &str) -> String {
+    match lang {
+        "fr" | "it" | "en" => format!("{base}-{lang}"),
+        _ => base.to_string(),
+    }
+}
+
+/// Geprüfte, direkt nutzbare Form einer Warteschlange
 #[derive(Clone, Debug)]
-pub struct Active {
-    pub settings: Settings,
+pub struct ActiveQueue {
+    pub s: QueueSettings,
     pub hours: Hours,
     pub holidays: BTreeSet<NaiveDate>,
     pub overflow: Option<(Target, String)>,
     pub closed: Option<(Target, String)>,
+}
+
+/// Geprüfte, direkt nutzbare Form der Einstellungen
+#[derive(Clone, Debug)]
+pub struct Active {
+    pub settings: Settings,
+    pub queues: Vec<ActiveQueue>,
     /// Name der Ansage (ohne .wav) für die Wartemusik
     pub hold_prompt: String,
 }
@@ -106,37 +175,38 @@ fn target(
     }
 }
 
-impl Settings {
-    /// Vorgabe aus der Konfiguration (.env)
-    pub fn from_config(cfg: &Config) -> Self {
-        let (always_open, week) = cfg.hours.to_week();
-        let t = |x: &Option<Target>| {
-            x.as_ref().map(|t| TargetSetting {
-                target: match t {
-                    Target::User(id) => id.clone(),
-                    Target::Phone(n) => n.clone(),
-                },
-                label: String::new(),
-            })
-        };
-        Settings {
-            queue_name: cfg.queue_name.clone(),
-            always_open,
-            week,
-            holidays: Vec::new(),
-            overflow_seconds: cfg.overflow_seconds,
-            overflow: t(&cfg.overflow_target),
-            closed: t(&cfg.closed_target),
-            hold_music: cfg.hold_music.trim_start_matches("wartemusik-").to_string(),
-            language: language_of(&cfg.language),
-        }
-    }
+fn valid_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 30
+        && id
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+}
 
-    /// Prüfen und in die nutzbare Form bringen
-    pub fn activate(self) -> Result<Active, Fault> {
-        let name = self.queue_name.trim().to_string();
+impl QueueSettings {
+    fn activate(mut self) -> Result<ActiveQueue, Fault> {
+        let name = self.name.trim().to_string();
         if name.is_empty() || name.chars().count() > 40 {
             return Err(Fault::new("settings.queue_name"));
+        }
+        if !valid_id(&self.id) {
+            return Err(Fault::with("settings.queue_id", &[&self.id]));
+        }
+        self.entry = self.entry.trim().to_lowercase();
+        if !self.entry.is_empty() && !crate::entra::is_guid(&self.entry) {
+            return Err(Fault::with("settings.entry", &[&name]));
+        }
+        if self.languages.is_empty() || self.languages.len() > LANGUAGES.len() {
+            return Err(Fault::with("settings.languages", &[&name]));
+        }
+        let mut seen = BTreeSet::new();
+        for l in &self.languages {
+            if !LANGUAGES.contains(&l.as_str()) {
+                return Err(Fault::with("settings.language", &[l]));
+            }
+            if !seen.insert(l.clone()) {
+                return Err(Fault::with("settings.languages", &[&name]));
+            }
         }
         let hours = Hours::from_week(self.always_open, &self.week)?;
         if self.holidays.len() > 100 {
@@ -154,6 +224,92 @@ impl Settings {
         if !(15..=3600).contains(&self.overflow_seconds) {
             return Err(Fault::new("settings.overflow_range"));
         }
+        let overflow = target(&self.overflow, "settings.overflow_target")?;
+        let closed = target(&self.closed, "settings.closed_target")?;
+        self.name = name;
+        Ok(ActiveQueue {
+            s: self,
+            hours,
+            holidays,
+            overflow,
+            closed,
+        })
+    }
+}
+
+impl Settings {
+    /// Vorgabe aus der Konfiguration (.env): eine Warteschlange für alle Anrufe
+    pub fn from_config(cfg: &Config) -> Self {
+        let (always_open, week) = cfg.hours.to_week();
+        let t = |x: &Option<Target>| {
+            x.as_ref().map(|t| TargetSetting {
+                target: match t {
+                    Target::User(id) => id.clone(),
+                    Target::Phone(n) => n.clone(),
+                },
+                label: String::new(),
+            })
+        };
+        Settings {
+            queues: vec![QueueSettings {
+                id: "zentrale".into(),
+                name: cfg.queue_name.clone(),
+                entry: String::new(),
+                languages: vec![language_of(&cfg.language)],
+                always_open,
+                week,
+                holidays: Vec::new(),
+                overflow_seconds: cfg.overflow_seconds,
+                overflow: t(&cfg.overflow_target),
+                closed: t(&cfg.closed_target),
+                voicemail: false,
+            }],
+            hold_music: cfg.hold_music.trim_start_matches("wartemusik-").to_string(),
+        }
+    }
+
+    /// Gespeicherte Datei lesen, auch im früheren Format
+    pub fn from_json(v: Value) -> Result<Self, String> {
+        if v.get("queues").is_some() {
+            return serde_json::from_value(v).map_err(|e| e.to_string());
+        }
+        let l: Legacy = serde_json::from_value(v).map_err(|e| e.to_string())?;
+        Ok(Settings {
+            queues: vec![QueueSettings {
+                id: "zentrale".into(),
+                name: l.queue_name,
+                entry: String::new(),
+                languages: vec![l.language],
+                always_open: l.always_open,
+                week: l.week,
+                holidays: l.holidays,
+                overflow_seconds: l.overflow_seconds,
+                overflow: l.overflow,
+                closed: l.closed,
+                voicemail: false,
+            }],
+            hold_music: l.hold_music,
+        })
+    }
+
+    /// Prüfen und in die nutzbare Form bringen
+    pub fn activate(self) -> Result<Active, Fault> {
+        if self.queues.is_empty() || self.queues.len() > MAX_QUEUES {
+            return Err(Fault::new("settings.queues_count"));
+        }
+        let mut ids = BTreeSet::new();
+        let mut entries = BTreeSet::new();
+        let mut queues = Vec::new();
+        for q in self.queues.clone() {
+            let a = q.activate()?;
+            if !ids.insert(a.s.id.clone()) {
+                return Err(Fault::with("settings.queue_dup", &[&a.s.id]));
+            }
+            if !entries.insert(a.s.entry.clone()) {
+                return Err(Fault::with("settings.entry_dup", &[&a.s.name]));
+            }
+            queues.push(a);
+        }
         let hold_prompt = match self.hold_music.as_str() {
             "klavier" => "wartemusik-klavier",
             "arpeggio" => "wartemusik-arpeggio",
@@ -161,43 +317,17 @@ impl Settings {
             other => return Err(Fault::with("settings.hold_music", &[&other])),
         }
         .to_string();
-        if !LANGUAGES.contains(&self.language.as_str()) {
-            return Err(Fault::with("settings.language", &[&self.language]));
-        }
-        let overflow = target(&self.overflow, "settings.overflow_target")?;
-        let closed = target(&self.closed, "settings.closed_target")?;
         let mut settings = self;
-        settings.queue_name = name;
+        settings.queues = queues.iter().map(|q| q.s.clone()).collect();
         Ok(Active {
             settings,
-            hours,
-            holidays,
-            overflow,
-            closed,
+            queues,
             hold_prompt,
         })
     }
 }
 
-impl Active {
-    /// Name der eingebauten Ansage in der eingestellten Sprache (Deutsch ohne Zusatz)
-    pub fn prompt(&self, base: &str) -> String {
-        match self.settings.language.as_str() {
-            "de" => base.to_string(),
-            l => format!("{base}-{l}"),
-        }
-    }
-
-    /// Sprache für Weiterleitungen an Nummern (Graph languageId)
-    pub fn language_id(&self) -> &'static str {
-        match self.settings.language.as_str() {
-            "fr" => "fr-CH",
-            "it" => "it-CH",
-            "en" => "en-GB",
-            _ => "de-CH",
-        }
-    }
-
+impl ActiveQueue {
     /// Geöffnet zu dieser Zeit (Feiertage sind geschlossen)
     pub fn is_open<T: TimeZone>(&self, now: &chrono::DateTime<T>) -> bool
     where
@@ -207,6 +337,26 @@ impl Active {
             return false;
         }
         self.hours.is_open(now)
+    }
+
+    /// Vorgabesprache
+    pub fn language(&self) -> &str {
+        self.s.languages.first().map(String::as_str).unwrap_or("de")
+    }
+}
+
+impl Active {
+    /// Warteschlange für einen Eingang (Objekt-ID des Ressourcenkontos)
+    pub fn queue_for(&self, entry: &str) -> &ActiveQueue {
+        self.queues
+            .iter()
+            .find(|q| !q.s.entry.is_empty() && q.s.entry.eq_ignore_ascii_case(entry))
+            .or_else(|| self.queues.iter().find(|q| q.s.entry.is_empty()))
+            .unwrap_or(&self.queues[0])
+    }
+
+    pub fn queue(&self, id: &str) -> Option<&ActiveQueue> {
+        self.queues.iter().find(|q| q.s.id == id)
     }
 }
 
@@ -218,8 +368,9 @@ pub fn path(data_dir: &str) -> PathBuf {
 pub fn load(cfg: &Config) -> Active {
     let file = path(&cfg.data_dir);
     if let Ok(text) = std::fs::read_to_string(&file) {
-        match serde_json::from_str::<Settings>(&text)
+        match serde_json::from_str::<Value>(&text)
             .map_err(|e| e.to_string())
+            .and_then(Settings::from_json)
             .and_then(|s| s.activate().map_err(|f| f.german()))
         {
             Ok(a) => return a,
@@ -238,23 +389,21 @@ pub async fn save(data_dir: &str, s: &Settings) -> Result<(), String> {
         .map_err(|e| format!("Einstellungen nicht speicherbar ({data_dir}): {e}"))
 }
 
-/// Für Tests und Anzeige: heute in der Zeitzone
-#[allow(dead_code)]
-pub fn today(tz: Tz) -> NaiveDate {
-    chrono::Utc::now().with_timezone(&tz).date_naive()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use chrono_tz::Tz;
 
-    fn base() -> Settings {
+    fn queue(id: &str, entry: &str) -> QueueSettings {
         let mut week = vec![vec![]; 7];
         for d in week.iter_mut().take(5) {
             d.push(["08:00".to_string(), "17:00".to_string()]);
         }
-        Settings {
-            queue_name: "Zentrale".into(),
+        QueueSettings {
+            id: id.into(),
+            name: "Zentrale".into(),
+            entry: entry.into(),
+            languages: vec!["de".into()],
             always_open: false,
             week,
             holidays: vec![Holiday {
@@ -267,58 +416,112 @@ mod tests {
                 label: "".into(),
             }),
             closed: None,
-            hold_music: "klavier".into(),
-            language: "de".into(),
+            voicemail: false,
         }
     }
+
+    fn base() -> Settings {
+        Settings {
+            queues: vec![queue("zentrale", "")],
+            hold_music: "klavier".into(),
+        }
+    }
+
+    const RA: &str = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
 
     #[test]
     fn activates_and_checks_holidays() {
         let a = base().activate().unwrap();
+        let q = &a.queues[0];
         let tz: Tz = "Europe/Zurich".parse().unwrap();
         let fri = tz.with_ymd_and_hms(2026, 12, 18, 9, 0, 0).unwrap();
         let xmas = tz.with_ymd_and_hms(2026, 12, 25, 9, 0, 0).unwrap();
-        assert!(a.is_open(&fri));
-        assert!(!a.is_open(&xmas));
-        assert_eq!(a.overflow.as_ref().unwrap().1, "+41 41 870 12 34");
+        assert!(q.is_open(&fri));
+        assert!(!q.is_open(&xmas));
+        assert_eq!(q.overflow.as_ref().unwrap().1, "+41 41 870 12 34");
         assert_eq!(a.hold_prompt, "wartemusik-klavier");
     }
 
     #[test]
     fn rejects_invalid() {
         let mut s = base();
-        s.holidays[0].date = "25.12.2026".into();
+        s.queues[0].holidays[0].date = "25.12.2026".into();
         assert!(s.activate().is_err());
         let mut s = base();
-        s.overflow_seconds = 5;
+        s.queues[0].overflow_seconds = 5;
         assert!(s.activate().is_err());
         let mut s = base();
         s.hold_music = "rock".into();
         assert!(s.activate().is_err());
         let mut s = base();
-        s.overflow = Some(TargetSetting {
+        s.queues[0].overflow = Some(TargetSetting {
             target: "abc".into(),
             label: "".into(),
         });
         assert!(s.activate().is_err());
         let mut s = base();
-        s.queue_name = " ".into();
+        s.queues[0].name = " ".into();
         assert_eq!(s.activate().unwrap_err().code, "settings.queue_name");
         let mut s = base();
-        s.language = "es".into();
+        s.queues[0].languages = vec!["es".into()];
         assert_eq!(s.activate().unwrap_err().code, "settings.language");
+        let mut s = base();
+        s.queues[0].languages = vec!["de".into(), "de".into()];
+        assert_eq!(s.activate().unwrap_err().code, "settings.languages");
+        let mut s = base();
+        s.queues[0].id = "Zentrale!".into();
+        assert_eq!(s.activate().unwrap_err().code, "settings.queue_id");
+        let mut s = base();
+        s.queues[0].entry = "kein-guid".into();
+        assert_eq!(s.activate().unwrap_err().code, "settings.entry");
+        let mut s = base();
+        s.queues = vec![];
+        assert_eq!(s.activate().unwrap_err().code, "settings.queues_count");
     }
 
     #[test]
-    fn language_and_prompts() {
-        let a = base().activate().unwrap();
-        assert_eq!(a.prompt("begruessung"), "begruessung");
-        assert_eq!(a.language_id(), "de-CH");
+    fn several_queues_by_entry() {
         let mut s = base();
-        s.language = "fr".into();
-        let a = s.activate().unwrap();
-        assert_eq!(a.prompt("begruessung"), "begruessung-fr");
-        assert_eq!(a.language_id(), "fr-CH");
+        let mut fil = queue("filiale-bern", RA);
+        fil.name = "Filiale Bern".into();
+        fil.languages = vec!["fr".into(), "de".into()];
+        s.queues.push(fil);
+        let a = s.clone().activate().unwrap();
+        assert_eq!(a.queue_for(&RA.to_uppercase()).s.id, "filiale-bern");
+        assert_eq!(a.queue_for(RA).language(), "fr");
+        assert_eq!(
+            a.queue_for("11111111-2222-3333-4444-555555555555").s.id,
+            "zentrale"
+        );
+        // doppelte Kennung und doppelter Eingang
+        let mut d = s.clone();
+        d.queues[1].id = "zentrale".into();
+        assert_eq!(d.activate().unwrap_err().code, "settings.queue_dup");
+        let mut d = s;
+        d.queues[1].entry = String::new();
+        assert_eq!(d.activate().unwrap_err().code, "settings.entry_dup");
+    }
+
+    #[test]
+    fn reads_legacy_format() {
+        let v = serde_json::json!({
+            "queue_name": "Empfang", "always_open": true, "week": [[],[],[],[],[],[],[]],
+            "holidays": [], "overflow_seconds": 90, "overflow": null, "closed": null,
+            "hold_music": "arpeggio", "language": "it"
+        });
+        let s = Settings::from_json(v).unwrap();
+        assert_eq!(s.queues.len(), 1);
+        assert_eq!(s.queues[0].name, "Empfang");
+        assert_eq!(s.queues[0].languages, vec!["it"]);
+        assert_eq!(s.hold_music, "arpeggio");
+        assert!(s.activate().is_ok());
+    }
+
+    #[test]
+    fn prompt_names_and_languages() {
+        assert_eq!(prompt_name("begruessung", "de"), "begruessung");
+        assert_eq!(prompt_name("begruessung", "fr"), "begruessung-fr");
+        assert_eq!(language_id("it"), "it-CH");
         assert_eq!(language_of("it-CH"), "it");
         assert_eq!(language_of("es-ES"), "de");
     }

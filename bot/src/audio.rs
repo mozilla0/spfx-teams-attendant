@@ -25,16 +25,23 @@ const OUT_RATE: u32 = 16_000;
 pub enum Prompt {
     Begruessung,
     Geschlossen,
+    Combox,
     Wartemusik,
 }
 
-pub const PROMPTS: [Prompt; 3] = [Prompt::Begruessung, Prompt::Geschlossen, Prompt::Wartemusik];
+pub const PROMPTS: [Prompt; 4] = [
+    Prompt::Begruessung,
+    Prompt::Geschlossen,
+    Prompt::Combox,
+    Prompt::Wartemusik,
+];
 
 impl Prompt {
     pub fn parse(s: &str) -> Option<Self> {
         match s {
             "begruessung" => Some(Self::Begruessung),
             "geschlossen" => Some(Self::Geschlossen),
+            "combox" => Some(Self::Combox),
             "wartemusik" => Some(Self::Wartemusik),
             _ => None,
         }
@@ -44,16 +51,21 @@ impl Prompt {
         match self {
             Self::Begruessung => "begruessung",
             Self::Geschlossen => "geschlossen",
+            Self::Combox => "combox",
             Self::Wartemusik => "wartemusik",
         }
     }
 
+    /// Ansage mit Sprache (Wartemusik gilt für alle Sprachen)
+    pub fn spoken(self) -> bool {
+        self != Self::Wartemusik
+    }
+
     /// Dateiname (ohne .wav), unter dem der Bot die Ansage ausliefert
-    pub fn file_stem(self) -> &'static str {
+    pub fn file_stem(self, lang: &str) -> String {
         match self {
-            Self::Begruessung => "begruessung",
-            Self::Geschlossen => "geschlossen",
-            Self::Wartemusik => "wartemusik-eigene",
+            Self::Wartemusik => "wartemusik-eigene".into(),
+            p => crate::settings::prompt_name(p.key(), lang),
         }
     }
 

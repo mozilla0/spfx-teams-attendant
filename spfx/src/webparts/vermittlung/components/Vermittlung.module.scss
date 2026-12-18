@@ -404,7 +404,7 @@
 
 .stats {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(90px, 1fr));
   gap: 10px;
 
   div {
@@ -894,4 +894,41 @@
   border: 1px solid var(--line2);
   border-radius: 14px;
   background: var(--card);
+}
+
+// Rückrufliste
+.callbacks {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.callback {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--side);
+}
+
+.callbackText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.radios {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.fieldLabel {
+  font-size: 12px;
+  color: var(--sub);
 }

@@ -38,7 +38,11 @@ Caller ──► number on the resource account ──► bot (this repo, bot/)
 - **Overflow** after a configurable waiting time to a user or a number.
 - **Opening hours:** outside them an announcement plays, then the call is forwarded (e.g. to a voicemail number) or ended.
 - **Contacts:** search, favourites, filter by department, presence from Teams, today's busy times.
-- **Daily figures:** picked up, transferred, overflow, abandoned, closed.
+- **Several queues:** one queue per resource account (number), each with its own languages, opening hours, holidays, overflow and behaviour outside opening hours, e.g. one per branch. The console shows them together or filtered.
+- **Language menu:** if a queue has several languages, the caller chooses with a key ("Pour le français, appuyez sur le 1 …"). Without a key the first language applies after 20 seconds.
+- **Voicemail:** outside opening hours the caller can leave a message (up to 2 minutes, end with # or silence).
+- **Callback list:** callers who hung up in the queue and voicemail messages. Listen, call back in Teams with one click, mark as done. If the caller is connected later, the entry is closed automatically. Entries and messages are deleted after 30 days.
+- **Daily figures:** picked up, transferred, overflow, abandoned, closed, messages.
 - **Settings in the console** (role `Vermittlung.Admin` only): queue name, opening hours per weekday, holidays, overflow and target outside opening hours (contact or number), hold music, upload and play your own announcements (WAV, MP3, M4A, OGG, FLAC – the bot converts them).
 
 ### Platform limits
@@ -57,7 +61,7 @@ Further limits:
 
 1. New app registration named **"Vermittlung"** (the name must be exactly this, the console requests its permission under this name), accounts in this organizational directory only.
 2. **Do not create a client secret.** The bot signs in with a certificate only (step 2).
-3. The API scope `access`, the app roles `Vermittlung.Operator` and `Vermittlung.Admin` and the Graph permissions `Calls.Initiate.All` and `Calls.JoinGroupCall.All` are set by `scripts/setup.ps1` (step 4).
+3. The API scope `access`, the app roles `Vermittlung.Operator` and `Vermittlung.Admin` and the Graph permissions `Calls.Initiate.All`, `Calls.JoinGroupCall.All` and `Calls.AccessMedia.All` (for voicemail) are set by `scripts/setup.ps1` (step 4).
 4. MFA: the token SharePoint obtains for the console contains no `amr` claim. The bot accepts it with tenant, scope and role; MFA comes from the sign-in to the tenant (security defaults or Conditional Access). If a token contains `amr` without an MFA method, the bot rejects it.
 5. App logo: upload `assets/entra-app-logo.png` under "Branding & properties" (215 × 215 px).
 
@@ -156,7 +160,15 @@ As a web part on a SharePoint page, bot address and API can also be set in the w
 
 Roles are assigned in Entra ID under Enterprise applications → "Vermittlung" → Users and groups, or with `setup.ps1 -OperatorGroupId … -AdminGroupId …`. Roles only take effect with a new token. SharePoint keeps the console's token for up to an hour, even after signing out of Teams and back in; a private browser window helps to check.
 
-The values in `deploy/.env` are the defaults. Once settings are saved in the console, `deploy/data/settings.json` applies; uploaded announcements are stored in `deploy/data/prompts/`. Include both in your backups.
+The values in `deploy/.env` are the defaults (one queue for all calls). Once settings are saved in the console, `deploy/data/settings.json` applies; uploaded announcements are stored in `deploy/data/prompts/`, the callback list in `deploy/data/callbacks.json`, voicemail messages in `deploy/data/voicemail/`. Include everything in your backups; the messages are personal data.
+
+### Several queues
+
+1. Create a resource account for each number and link it to the app (`setup.ps1 -ResourceAccountUpn … -PhoneNumber …`, one run per account).
+2. Call the number once: the bot remembers the account and it appears in the list under Settings › Resource account. Alternatively enter the object ID (`(Get-CsOnlineApplicationInstance -Identity account@contoso.com).ObjectId`).
+3. In the settings choose "+ queue", pick the account, set languages and hours, save.
+
+Calls to an account without its own queue go to the queue with "All other calls".
 
 ## Configuration (`deploy/.env`)
 
@@ -181,11 +193,12 @@ WAV files (16 kHz, mono, 16-bit PCM) in `deploy/prompts/` take precedence over t
 |---|---|
 | `begruessung.wav` | when entering the queue (greeting) |
 | `geschlossen.wav` | outside opening hours |
+| `combox.wav` | outside opening hours, before recording a message (voicemail) |
 | `wartemusik-eigene.wav` | with `HOLD_MUSIC=eigene` |
 
 Convert: `ffmpeg -i announcement.mp3 -ar 16000 -ac 1 -c:a pcm_s16le begruessung.wav`
 
-The built-in announcements are generated with [Piper](https://github.com/rhasspy/piper): German with the voice "Kerstin", Italian with "Paola" (voice data CC0), French with "Siwis" and English with "Alba" (voice data CC BY 4.0, University of Edinburgh). French, Italian and English are named `begruessung-fr.wav` etc.; your own `begruessung.wav` applies to all languages. The hold music is generated for this project and free to use (CC0).
+The built-in announcements are generated with [Piper](https://github.com/rhasspy/piper): German with the voice "Kerstin", Italian with "Paola" (voice data CC0), French with "Siwis" and English with "Alba" (voice data CC BY 4.0, University of Edinburgh). French, Italian and English are named `begruessung-fr.wav` etc., and so are your own files; the language menu consists of `menu-<language>-<key>.wav`. The hold music is generated for this project and free to use (CC0).
 
 ## Operations
 
@@ -219,8 +232,10 @@ From 30 days before expiry the bot logs a daily warning, `/health` shows the rem
 | `POST` | `/api/calls/{id}/pickup` | hand over to the signed-in attendant |
 | `POST` | `/api/calls/{id}/transfer` | `{ "target": "<user ID or +41…>", "label": "…" }` |
 | `POST` | `/api/calls/{id}/hangup` | end the call |
+| `POST` | `/api/callbacks/{id}/done` | mark a callback as done |
+| `GET` | `/api/callbacks/{id}/audio` | listen to a voicemail message (logged) |
 | `GET`, `POST` | `/api/admin/settings` | read and save settings (`Vermittlung.Admin` only) |
-| `GET`, `POST`, `DELETE` | `/api/admin/prompts/{name}` | play, upload or reset an announcement to the built-in one (`Vermittlung.Admin` only) |
+| `GET`, `POST`, `DELETE` | `/api/admin/prompts/{name}?lang=de` | play, upload or reset an announcement in one language (`Vermittlung.Admin` only) |
 
 `/api/…` requires an access token for `api://<application-id>` with scope `access` and the role `Vermittlung.Operator` or `Vermittlung.Admin`; if the token contains `amr`, it must include an MFA method.
 

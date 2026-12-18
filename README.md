@@ -38,7 +38,11 @@ Anrufer ──► Nummer am Ressourcenkonto ──► Bot (dieses Repo, bot/)
 - **Überlauf** nach einstellbarer Wartezeit an einen Benutzer oder eine Nummer.
 - **Öffnungszeiten:** ausserhalb Ansage, danach Weiterleitung (z. B. Voicemail-Nummer) oder Auflegen.
 - **Kontakte:** Suche, Favoriten, Filter nach Abteilung, Präsenz aus Teams, belegte Zeiten von heute.
-- **Tageszahlen:** übernommen, weitergeleitet, Überlauf, aufgelegt, geschlossen.
+- **Mehrere Warteschlangen:** pro Ressourcenkonto (Nummer) eine eigene Warteschlange mit Sprachen, Öffnungszeiten, Feiertagen, Überlauf und Verhalten ausserhalb der Öffnungszeiten, z. B. eine pro Filiale. Die Konsole zeigt alle zusammen oder gefiltert.
+- **Sprachmenü:** Hat eine Warteschlange mehrere Sprachen, wählt der Anrufer mit einer Taste («Für Deutsch drücken Sie die Eins …»). Ohne Taste gilt nach 20 Sekunden die erste Sprache.
+- **Combox:** Ausserhalb der Öffnungszeiten kann der Anrufer eine Nachricht hinterlassen (bis 2 Minuten, Ende mit # oder Stille).
+- **Rückrufliste:** Anrufer, die in der Warteschlange aufgelegt haben, und Nachrichten der Combox. Anhören, mit einem Klick in Teams zurückrufen, als erledigt markieren. Wird der Anrufer später verbunden, erledigt sich der Eintrag selbst. Einträge und Nachrichten werden nach 30 Tagen gelöscht.
+- **Tageszahlen:** übernommen, weitergeleitet, Überlauf, aufgelegt, geschlossen, Nachrichten.
 - **Einstellungen in der Konsole** (nur Rolle `Vermittlung.Admin`): Name der Warteschlange, Öffnungszeiten pro Wochentag, Feiertage, Überlauf und Ziel ausserhalb der Öffnungszeiten (Kontakt oder Nummer), Wartemusik, eigene Ansagen hochladen und anhören (WAV, MP3, M4A, OGG, FLAC – der Bot wandelt sie um).
 
 ### Grenzen der Plattform
@@ -57,7 +61,7 @@ Weitere Grenzen:
 
 1. Neue App-Registrierung, Name **«Vermittlung»** (der Name muss so lauten, die Konsole fordert ihre Berechtigung unter diesem Namen an), Konten nur in diesem Organisationsverzeichnis.
 2. **Kein Client-Secret anlegen.** Der Bot meldet sich nur mit Zertifikat an (Schritt 2).
-3. API-Scope `access`, die App-Rollen `Vermittlung.Operator` und `Vermittlung.Admin` und die Graph-Berechtigungen `Calls.Initiate.All` und `Calls.JoinGroupCall.All` setzt `scripts/setup.ps1` (Schritt 4).
+3. API-Scope `access`, die App-Rollen `Vermittlung.Operator` und `Vermittlung.Admin` und die Graph-Berechtigungen `Calls.Initiate.All`, `Calls.JoinGroupCall.All` und `Calls.AccessMedia.All` (für die Combox) setzt `scripts/setup.ps1` (Schritt 4).
 4. MFA: Das Token, das SharePoint für die Konsole holt, enthält keinen `amr`-Claim. Der Bot akzeptiert es mit Tenant, Scope und Rolle; die MFA kommt von der Anmeldung am Tenant (Security Defaults oder Conditional Access). Enthält ein Token `amr` ohne MFA-Methode, lehnt der Bot es ab.
 5. App-Logo: unter «Branding & Eigenschaften» `assets/entra-app-logo.png` hochladen (215 × 215 px).
 
@@ -156,7 +160,15 @@ Als Web Part auf einer SharePoint-Seite können Bot-Adresse und API auch in den 
 
 Die Rollen werden in Entra ID unter Unternehmensanwendungen → «Vermittlung» → Benutzer und Gruppen zugewiesen, oder mit `setup.ps1 -OperatorGroupId … -AdminGroupId …`. Rollen gelten erst mit einem neuen Token. SharePoint hält das Token der Konsole bis zu einer Stunde, auch nach Ab- und Anmelden in Teams; zum Prüfen hilft ein privates Browserfenster.
 
-Die Werte in `deploy/.env` sind die Vorgabe. Sobald in der Konsole gespeichert wird, gelten die Einstellungen aus `deploy/data/settings.json`; hochgeladene Ansagen liegen in `deploy/data/prompts/`. Beides gehört in die Datensicherung.
+Die Werte in `deploy/.env` sind die Vorgabe (eine Warteschlange für alle Anrufe). Sobald in der Konsole gespeichert wird, gelten die Einstellungen aus `deploy/data/settings.json`; hochgeladene Ansagen liegen in `deploy/data/prompts/`, die Rückrufliste in `deploy/data/callbacks.json`, Nachrichten der Combox in `deploy/data/voicemail/`. Alles gehört in die Datensicherung; die Nachrichten sind Personendaten.
+
+### Mehrere Warteschlangen
+
+1. Für jede Nummer ein Ressourcenkonto anlegen und mit der App verknüpfen (`setup.ps1 -ResourceAccountUpn … -PhoneNumber …`, je Konto ein Lauf).
+2. Die Nummer einmal anrufen: Der Bot merkt sich das Konto, es erscheint unter Einstellungen › Ressourcenkonto in der Liste. Alternativ die Objekt-ID eintragen (`(Get-CsOnlineApplicationInstance -Identity konto@contoso.com).ObjectId`).
+3. In den Einstellungen «+ Warteschlange», Konto wählen, Sprachen und Zeiten setzen, speichern.
+
+Anrufe an ein Konto ohne eigene Warteschlange landen in der Warteschlange mit «Alle übrigen Anrufe».
 
 ## Konfiguration (`deploy/.env`)
 
@@ -181,11 +193,12 @@ WAV-Dateien (16 kHz, mono, 16 Bit PCM) unter `deploy/prompts/` haben Vorrang vor
 |---|---|
 | `begruessung.wav` | beim Eintritt in die Warteschlange |
 | `geschlossen.wav` | ausserhalb der Öffnungszeiten |
+| `combox.wav` | ausserhalb der Öffnungszeiten, vor der Aufnahme einer Nachricht |
 | `wartemusik-eigene.wav` | mit `HOLD_MUSIC=eigene` |
 
 Umwandeln: `ffmpeg -i ansage.mp3 -ar 16000 -ac 1 -c:a pcm_s16le begruessung.wav`
 
-Die eingebauten Ansagen sind mit [Piper](https://github.com/rhasspy/piper) erzeugt: Deutsch mit der Stimme «Kerstin», Italienisch mit «Paola» (Stimmdaten CC0), Französisch mit «Siwis» und Englisch mit «Alba» (Stimmdaten CC BY 4.0, Universität Edinburgh). Französisch, Italienisch und Englisch heissen `begruessung-fr.wav` usw.; eine eigene `begruessung.wav` gilt für alle Sprachen. Die Wartemusik ist selbst erzeugt und frei verwendbar (CC0).
+Die eingebauten Ansagen sind mit [Piper](https://github.com/rhasspy/piper) erzeugt: Deutsch mit der Stimme «Kerstin», Italienisch mit «Paola» (Stimmdaten CC0), Französisch mit «Siwis» und Englisch mit «Alba» (Stimmdaten CC BY 4.0, Universität Edinburgh). Französisch, Italienisch und Englisch heissen `begruessung-fr.wav` usw., ebenso eigene Dateien; das Sprachmenü besteht aus `menu-<sprache>-<taste>.wav`. Die Wartemusik ist selbst erzeugt und frei verwendbar (CC0).
 
 ## Betrieb
 
@@ -219,8 +232,10 @@ Ab 30 Tagen vor Ablauf warnt der Bot täglich im Log, `/health` zeigt die verble
 | `POST` | `/api/calls/{id}/pickup` | an den angemeldeten Vermittler übergeben |
 | `POST` | `/api/calls/{id}/transfer` | `{ "target": "<Benutzer-ID oder +41…>", "label": "…" }` |
 | `POST` | `/api/calls/{id}/hangup` | beenden |
+| `POST` | `/api/callbacks/{id}/done` | Rückruf als erledigt markieren |
+| `GET` | `/api/callbacks/{id}/audio` | Nachricht der Combox anhören (wird protokolliert) |
 | `GET`, `POST` | `/api/admin/settings` | Einstellungen lesen und speichern (nur `Vermittlung.Admin`) |
-| `GET`, `POST`, `DELETE` | `/api/admin/prompts/{name}` | Ansage anhören, hochladen, auf die eingebaute zurücksetzen (nur `Vermittlung.Admin`) |
+| `GET`, `POST`, `DELETE` | `/api/admin/prompts/{name}?lang=de` | Ansage einer Sprache anhören, hochladen, auf die eingebaute zurücksetzen (nur `Vermittlung.Admin`) |
 
 `/api/…` verlangt ein Zugriffstoken für `api://<Anwendungs-ID>` mit Scope `access` und der Rolle `Vermittlung.Operator` oder `Vermittlung.Admin`; steht `amr` im Token, muss es eine MFA-Methode enthalten.
 

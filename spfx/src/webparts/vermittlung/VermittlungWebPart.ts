@@ -67,6 +67,16 @@ export default class VermittlungWebPart extends BaseClientSideWebPart<IVermittlu
     return { bot: new BotService(client, url), directory };
   }
 
+  /** In Teams über Teams öffnen (z. B. Anruf-Link), sonst in einem neuen Fenster */
+  private openLink(url: string): void {
+    const teams = this.context.sdks.microsoftTeams;
+    if (teams) {
+      teams.teamsJs.app.openLink(url).catch(() => window.open(url, '_blank', 'noopener'));
+    } else {
+      window.open(url, '_blank', 'noopener');
+    }
+  }
+
   public render(): void {
     if (!this._root) {
       this._root = createRoot(this.domElement);
@@ -78,7 +88,8 @@ export default class VermittlungWebPart extends BaseClientSideWebPart<IVermittlu
           directory,
           problem,
           storageKey: `vermittlung-favoriten-${this.context.pageContext.user.loginName}`,
-          version: this.manifest.version
+          version: this.manifest.version,
+          openLink: (url: string) => this.openLink(url)
         });
         this._root?.render(element);
       })

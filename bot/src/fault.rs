@@ -64,6 +64,25 @@ impl Fault {
             "settings.overflow_range" => "Überlauf: zwischen 15 und 3600 Sekunden".into(),
             "settings.hold_music" => format!("Wartemusik «{}» unbekannt", a(0)),
             "settings.language" => format!("Sprache «{}» unbekannt", a(0)),
+            "settings.languages" => format!(
+                "Warteschlange «{}»: eine bis vier verschiedene Sprachen",
+                a(0)
+            ),
+            "settings.queues_count" => "Eine bis zwanzig Warteschlangen".into(),
+            "settings.queue_id" => format!(
+                "Kennung «{}»: nur Kleinbuchstaben, Ziffern und -, höchstens 30 Zeichen",
+                a(0)
+            ),
+            "settings.queue_dup" => format!("Kennung «{}» kommt doppelt vor", a(0)),
+            "settings.entry" => format!(
+                "Warteschlange «{}»: Ressourcenkonto als Objekt-ID (GUID) angeben",
+                a(0)
+            ),
+            "settings.entry_dup" => format!(
+                "Warteschlange «{}»: Ressourcenkonto ist schon einer anderen Warteschlange zugeordnet",
+                a(0)
+            ),
+            "callback.gone" => "Eintrag nicht mehr vorhanden".into(),
             "settings.overflow_target" => format!("Überlauf: «{}» ist kein gültiges Ziel", a(0)),
             "settings.closed_target" => format!(
                 "Ausserhalb der Öffnungszeiten: «{}» ist kein gültiges Ziel",

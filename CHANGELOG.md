@@ -2,6 +2,25 @@
 
 Alle nennenswerten Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.6.0] – 2026-12-19
+
+### Neu
+
+- Mehrere Warteschlangen: pro Ressourcenkonto (Nummer) eine eigene Warteschlange mit Sprachen, Öffnungszeiten, Feiertagen, Überlauf und Verhalten ausserhalb der Öffnungszeiten. Die Konsole zeigt alle zusammen oder gefiltert, die Einstellungen bieten schon angerufene Ressourcenkonten zur Auswahl an.
+- Sprachmenü: Hat eine Warteschlange mehrere Sprachen, wählt der Anrufer mit einer Taste; ohne Taste gilt nach 20 Sekunden die erste Sprache. Ansagen des Menüs in Deutsch, Französisch, Italienisch und Englisch.
+- Combox: Ausserhalb der Öffnungszeiten kann der Anrufer eine Nachricht hinterlassen (bis 2 Minuten). Eingebaute Ansage in vier Sprachen, eigene Ansage hochladbar.
+- Rückrufliste in der Konsole: aufgelegte Anrufer und Nachrichten, anhören, in Teams zurückrufen, als erledigt markieren. Einträge erledigen sich selbst, wenn der Anrufer später verbunden wird; Löschung nach 30 Tagen.
+- Eigene Ansagen je Sprache.
+
+### Geändert
+
+- Einstellungen im neuen Format mit Warteschlangen; eine bestehende `settings.json` wird beim Start übernommen.
+- `setup.ps1` setzt zusätzlich die Graph-Berechtigung `Calls.AccessMedia.All` (für die Combox).
+
+### Sicherheit
+
+- Nachrichten der Combox liegen nur auf dem eigenen Server und sind nur mit der Rolle `Vermittlung.Operator` oder `Vermittlung.Admin` abrufbar; jedes Anhören wird mit Benutzer protokolliert.
+
 ## [0.5.0] – 2026-12-18
 
 ### Neu
