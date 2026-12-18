@@ -2,6 +2,14 @@
 
 Alle nennenswerten Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.3.2] – 2026-12-18
+
+### Behoben
+
+- Konsole: Ohne Favoriten zeigt die Kontaktliste beim Start «Alle» statt einer leeren Liste.
+- Konsole: Liefert Teams als Anrufernamen nur die Nummer, erscheint der Name aus dem Verzeichnis oder «Unbekannt».
+- Konsole: «Weiterleiten an Kontakt» ohne gewählte Person springt zur Kontaktsuche, statt gesperrt zu sein.
+
 ## [0.3.1] – 2026-12-18
 
 ### Behoben

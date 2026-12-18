@@ -88,7 +88,7 @@ const Vermittlung: React.FC<IVermittlungProps> = (props) => {
   const [contacts, setContacts] = React.useState<IContact[]>([]);
   const [presence, setPresence] = React.useState<Map<string, IPresence>>(new Map());
   const [search, setSearch] = React.useState('');
-  const [chip, setChip] = React.useState<string>('fav');
+  const [chip, setChip] = React.useState<string>('');
   const [favorites, setFavorites] = React.useState<Set<string>>(() => {
     try {
       return new Set<string>(JSON.parse(localStorage.getItem(props.storageKey) || '[]'));
@@ -140,6 +140,10 @@ const Vermittlung: React.FC<IVermittlungProps> = (props) => {
       .catch((e: Error) => setNotice(`Kontakte nicht ladbar: ${e.message}`));
   }, [directory]);
 
+  // Ohne Favoriten startet die Liste mit «Alle»
+  const activeChip = chip || (favorites.size > 0 ? 'fav' : 'all');
+  const searchRef = React.useRef<HTMLInputElement>(null);
+
   const departments = React.useMemo(() => {
     const count = new Map<string, number>();
     contacts.forEach((c) => c.department && count.set(c.department, (count.get(c.department) || 0) + 1));
@@ -164,13 +168,13 @@ const Vermittlung: React.FC<IVermittlungProps> = (props) => {
           c.jobTitle.toLowerCase().includes(q) ||
           (digits.length >= 3 && c.phones.some((p) => p.replace(/\D/g, '').includes(digits)))
       );
-    } else if (chip === 'fav') {
+    } else if (activeChip === 'fav') {
       list = list.filter((c) => favorites.has(c.id));
-    } else if (chip !== 'all') {
-      list = list.filter((c) => c.department === chip);
+    } else if (activeChip !== 'all') {
+      list = list.filter((c) => c.department === activeChip);
     }
     return list.slice(0, 150);
-  }, [contacts, search, chip, favorites]);
+  }, [contacts, search, activeChip, favorites]);
 
   // Präsenz der angezeigten Kontakte alle 30 Sekunden
   const shownIds = shown.map((c) => c.id).join(',');
@@ -238,7 +242,12 @@ const Vermittlung: React.FC<IVermittlungProps> = (props) => {
     run(action, ok).catch(() => undefined);
   };
 
-  const callerName = (c: ICall): string => c.name || byNumber.get(normalizeNumber(c.number))?.name || 'Unbekannt';
+  const callerName = (c: ICall): string => {
+    const known = byNumber.get(normalizeNumber(c.number))?.name;
+    // Liefert Teams als Namen nur die Nummer, zählt er nicht als Name
+    const name = c.name && /[a-zA-ZÀ-ÿ]/.test(c.name) ? c.name : undefined;
+    return name || known || 'Unbekannt';
+  };
 
   const phaseText = (c: ICall): string => {
     switch (c.phase) {
@@ -378,11 +387,17 @@ const Vermittlung: React.FC<IVermittlungProps> = (props) => {
                     <button
                       type="button"
                       className={styles.secondary}
-                      disabled={working || !contact}
-                      title={contact ? '' : 'Zuerst rechts einen Kontakt wählen'}
-                      onClick={() =>
-                        contact && act(() => bot.transfer(call.id, contact.id, contact.name), `Weitergeleitet an ${contact.name}.`)
-                      }
+                      disabled={working}
+                      title={contact ? '' : 'Rechts eine Person wählen'}
+                      onClick={() => {
+                        if (contact) {
+                          act(() => bot.transfer(call.id, contact.id, contact.name), `Weitergeleitet an ${contact.name}.`);
+                        } else {
+                          setChip('all');
+                          searchRef.current?.focus();
+                          setNotice('Rechts eine Person wählen oder suchen – dann mit dem Pfeil weiterleiten.');
+                        }
+                      }}
                     >
                       {contact ? `Weiterleiten an ${contact.name}` : 'Weiterleiten an Kontakt'}
                     </button>
@@ -473,15 +488,15 @@ const Vermittlung: React.FC<IVermittlungProps> = (props) => {
               <path d="m20 20-4-4" />
             </svg>
             <span className={styles.srOnly}>Kontakte suchen</span>
-            <input value={search} placeholder="Name, Abteilung, Nummer …" onChange={(e) => setSearch(e.target.value)} />
+            <input ref={searchRef} value={search} placeholder="Name, Abteilung, Nummer …" onChange={(e) => setSearch(e.target.value)} />
           </label>
           <div className={styles.chips}>
             {[['fav', 'Favoriten'], ['all', 'Alle'], ...departments.map((d) => [d, d])].map(([key, label]) => (
               <button
                 key={key}
                 type="button"
-                className={chip === key ? styles.chipOn : styles.chip}
-                aria-pressed={chip === key}
+                className={activeChip === key ? styles.chipOn : styles.chip}
+                aria-pressed={activeChip === key}
                 onClick={() => setChip(key)}
               >
                 {label}
@@ -491,7 +506,7 @@ const Vermittlung: React.FC<IVermittlungProps> = (props) => {
           <div className={styles.contacts}>
             {shown.length === 0 && (
               <p className={styles.empty}>
-                {chip === 'fav' && !search ? 'Noch keine Favoriten: unter «Alle» mit dem Stern markieren.' : 'Keine Treffer.'}
+                {activeChip === 'fav' && !search ? 'Noch keine Favoriten: unter «Alle» mit dem Stern markieren.' : 'Keine Treffer.'}
               </p>
             )}
             {shown.map((c) => {
