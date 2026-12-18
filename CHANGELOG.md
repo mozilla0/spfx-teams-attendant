@@ -2,6 +2,12 @@
 
 Alle nennenswerten Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.2.1] – 2026-12-18
+
+### Behoben
+
+- `setup.ps1`: Nach dem Anlegen des Ressourcenkontos wartet das Skript, bis das Konto in Entra ID sichtbar ist (bis 5 Minuten), statt mit «Resource does not exist» abzubrechen. Die Abfrage läuft über die Objekt-ID.
+
 ## [0.2.0] – 2026-12-18
 
 ### Neu

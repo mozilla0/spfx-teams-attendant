@@ -154,7 +154,17 @@ if (-not $SkipTeams) {
     Write-Ok 'mit der App synchronisiert'
 
     Write-Step 'Lizenz «Teams Phone Resource Account»'
-    $user = Invoke-MgGraphRequest GET "v1.0/users/$($ResourceAccountUpn)?`$select=id,usageLocation,assignedLicenses"
+    # Ein frisch angelegtes Ressourcenkonto erscheint erst nach einiger Zeit in Entra ID.
+    $user = $null
+    for ($i = 1; $i -le 20 -and -not $user; $i++) {
+        try {
+            $user = Invoke-MgGraphRequest GET "v1.0/users/$($inst.ObjectId)?`$select=id,usageLocation,assignedLicenses"
+        } catch {
+            if ($i -eq 1) { Write-Host '  … warte, bis das Konto in Entra ID sichtbar ist (bis 5 Minuten)' }
+            Start-Sleep -Seconds 15
+        }
+    }
+    if (-not $user) { throw "Konto $ResourceAccountUpn ist in Entra ID noch nicht sichtbar. In einigen Minuten erneut ausführen." }
     if ($user.usageLocation -ne $UsageLocation) {
         Invoke-MgGraphRequest PATCH "v1.0/users/$($user.id)" -Body (@{ usageLocation = $UsageLocation } | ConvertTo-Json) -ContentType 'application/json'
     }
