@@ -2,6 +2,16 @@
 
 Alle nennenswerten Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.4.2] – 2026-12-18
+
+### Behoben
+
+- Einstellungen: Eingabefelder streckten die Karten in die Höhe, dadurch entstanden grosse leere Flächen. Felder wachsen jetzt nur noch nebeneinander in einer Zeile.
+
+### Geändert
+
+- README mit Screenshots von Konsole und Einstellungen (Beispieldaten); Hinweis, dass neue Rollen erst mit einem neuen Token gelten.
+
 ## [0.4.1] – 2026-12-18
 
 ### Behoben

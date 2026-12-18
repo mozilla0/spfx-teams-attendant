@@ -4,6 +4,10 @@ Vermittlungskonsole als Teams-App mit eigenem Telefonie-Bot. Anrufe auf eine Num
 
 Alles läuft in Microsoft Teams. Die Nummer kann über Direct Routing (eigener SBC) oder einen Calling Plan kommen.
 
+![Konsole: Warteschlange, ausgewählter Anruf, Kontakte mit Präsenz und Kalender](docs/screenshots/konsole.png)
+
+*Konsole mit Beispieldaten: Warteschlange links, ausgewählter Anruf in der Mitte, Kontakte mit Teams-Präsenz und Kalender rechts.*
+
 ```
 Anrufer ──► Nummer am Ressourcenkonto ──► Bot (dieses Repo, bot/)
                                             │  Warteschlange, Begrüssung, Wartemusik,
@@ -22,7 +26,7 @@ Anrufer ──► Nummer am Ressourcenkonto ──► Bot (dieses Repo, bot/)
 | Betrieb | `deploy/` | Docker Compose, `install.sh`, `ops.sh` |
 | Einrichtung | `scripts/setup.ps1` | Entra ID, Ressourcenkonto, Nummer, Tenant-Eigenschaften |
 
-## Funktionen (Version 0.1)
+## Funktionen
 
 - **Warteschlange:** Begrüssung, danach Wartemusik in Schleife. Die Konsole zeigt Nummer, Name (aus dem Verzeichnis, falls bekannt), Inland/Ausland und Wartezeit.
 - **Annehmen:** Der Anruf klingelt im Teams des Vermittlers. Halten, Rückfrage und Weiterleiten erledigt er danach direkt im Teams-Gespräch.
@@ -140,7 +144,11 @@ Als Web Part auf einer SharePoint-Seite können Bot-Adresse und API auch in den 
 | `Vermittlung.Operator` | Konsole bedienen: annehmen, weiterleiten, beenden |
 | `Vermittlung.Admin` | zusätzlich den Reiter «Einstellungen» |
 
-Die Rollen werden in Entra ID unter Unternehmensanwendungen → «Vermittlung» → Benutzer und Gruppen zugewiesen, oder mit `setup.ps1 -OperatorGroupId … -AdminGroupId …`. Rollen gelten erst nach einer neuen Anmeldung in Teams.
+![Einstellungen: Warteschlange, Öffnungszeiten, Feiertage, Ansagen und Wartemusik](docs/screenshots/einstellungen.png)
+
+*Reiter «Einstellungen» mit Beispieldaten, nur für `Vermittlung.Admin`.*
+
+Die Rollen werden in Entra ID unter Unternehmensanwendungen → «Vermittlung» → Benutzer und Gruppen zugewiesen, oder mit `setup.ps1 -OperatorGroupId … -AdminGroupId …`. Rollen gelten erst mit einem neuen Token. SharePoint hält das Token der Konsole bis zu einer Stunde, auch nach Ab- und Anmelden in Teams; zum Prüfen hilft ein privates Browserfenster.
 
 Die Werte in `deploy/.env` sind die Vorgabe. Sobald in der Konsole gespeichert wird, gelten die Einstellungen aus `deploy/data/settings.json`; hochgeladene Ansagen liegen in `deploy/data/prompts/`. Beides gehört in die Datensicherung.
 
