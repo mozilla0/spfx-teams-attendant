@@ -641,3 +641,68 @@
   color: var(--sub);
   text-align: right;
 }
+
+.versionLink {
+  background: none;
+  border: 0;
+  padding: 4px 0;
+  color: var(--sub);
+  font-size: 11px;
+  text-decoration: underline;
+
+  &:hover { color: var(--gold); }
+}
+
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  background: rgba(10, 12, 15, .7);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 40px 16px;
+  overflow-y: auto;
+}
+
+.versionPanel {
+  width: 100%;
+  max-width: 720px;
+  background: var(--side);
+  border: 1px solid var(--line2);
+  border-radius: 14px;
+  padding: 22px 24px;
+  color: var(--text);
+  font-family: 'Segoe UI', system-ui, sans-serif;
+  font-size: 14px;
+
+  h2 { margin: 4px 0 2px; font-size: 20px; color: var(--text); }
+}
+
+.versionHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.releases {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.release {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+
+  h3 { margin: 0 0 8px; font-size: 16px; color: var(--text); }
+
+  ul {
+    margin: 4px 0 10px;
+    padding-left: 18px;
+    color: var(--soft);
+    line-height: 1.5;
+  }
+}

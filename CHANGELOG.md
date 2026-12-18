@@ -2,6 +2,12 @@
 
 Alle nennenswerten Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.3.0] – 2026-12-18
+
+### Neu
+
+- Konsole: Link «Version x.y.z» unten rechts öffnet alle Versionen mit Datum und Änderungen sowie die Version von Konsole und Bot. Das Changelog wird beim Build aus `CHANGELOG.md` eingebettet.
+
 ## [0.2.3] – 2026-12-18
 
 ### Behoben

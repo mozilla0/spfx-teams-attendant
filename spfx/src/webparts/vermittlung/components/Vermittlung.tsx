@@ -1,6 +1,7 @@
 import * as React from 'react';
 import styles from './Vermittlung.module.scss';
 import type { BotService, ICall, IState } from '../services/BotService';
+import { RELEASES } from '../changelog.generated';
 import {
   type Availability,
   type DirectoryService,
@@ -100,6 +101,7 @@ const Vermittlung: React.FC<IVermittlungProps> = (props) => {
   const [busy, setBusy] = React.useState<IBusy[] | undefined>();
   const [number, setNumber] = React.useState('');
   const [working, setWorking] = React.useState(false);
+  const [showVersion, setShowVersion] = React.useState(false);
 
   // Zustand des Bots alle 2 Sekunden
   React.useEffect(() => {
@@ -577,7 +579,50 @@ const Vermittlung: React.FC<IVermittlungProps> = (props) => {
           )}
         </section>
       </main>
-      <footer className={styles.footer}>Version {props.version}</footer>
+      <footer className={styles.footer}>
+        <button type="button" className={styles.versionLink} onClick={() => setShowVersion(true)}>
+          Version {props.version}
+        </button>
+      </footer>
+
+      {showVersion && (
+        <div className={styles.overlay} role="dialog" aria-modal="true" aria-labelledby="vermittlung-version-titel">
+          <div className={styles.versionPanel}>
+            <div className={styles.versionHead}>
+              <div>
+                <span className={styles.eyebrow}>Version und Änderungen</span>
+                <h2 id="vermittlung-version-titel">Vermittlung {props.version}</h2>
+                <div className={styles.sub}>
+                  Konsole {props.version}
+                  {state ? ` · Bot ${state.version}` : ''}
+                </div>
+              </div>
+              <button type="button" className={styles.secondary} onClick={() => setShowVersion(false)}>
+                Schliessen
+              </button>
+            </div>
+            <div className={styles.releases}>
+              {RELEASES.map((r) => (
+                <section key={r.version} className={styles.release}>
+                  <h3>
+                    {r.version} <span className={styles.sub}>{r.date.split('-').reverse().join('.')}</span>
+                  </h3>
+                  {r.sections.map((s) => (
+                    <div key={s.title}>
+                      <div className={styles.eyebrow}>{s.title}</div>
+                      <ul>
+                        {s.items.map((it, i) => (
+                          <li key={i}>{it.replace(/`/g, '')}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))}
+                </section>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

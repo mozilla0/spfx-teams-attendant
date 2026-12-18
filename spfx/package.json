@@ -1,6 +1,6 @@
 {
   "name": "spfx-teams-attendant",
-  "version": "0.2.3",
+  "version": "0.3.0",
   "private": true,
   "engines": {
     "node": ">=22.14.0 <23.0.0 || >=24.0.0 <25.0.0 || >=26.0.0 <27.0.0"
@@ -9,7 +9,9 @@
     "build": "heft test --clean --production && heft package-solution --production",
     "clean": "heft clean",
     "eject-webpack": "heft eject-webpack",
-    "start": "heft start --clean"
+    "start": "heft start --clean",
+    "prebuild": "node scripts/changelog.js",
+    "prestart": "node scripts/changelog.js"
   },
   "dependencies": {
     "@fluentui/react": "^8.106.4",

@@ -36,3 +36,4 @@ obj
 
 # Styles Generated Code
 *.scss.ts
+src/webparts/vermittlung/changelog.generated.ts
