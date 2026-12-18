@@ -1,0 +1,14 @@
+# Regeln für dieses Repo
+
+- **Sprache:** Oberfläche, Doku und Code-Kommentare auf Deutsch, Schweizer Rechtschreibung (ss statt ß).
+- **Keine Firmen- oder Providernamen** in Code, Konfiguration und Doku.
+- **Changelog-Pflicht:** Jede Änderung, die Nutzer oder Betrieb betrifft, kommt im selben Commit in `CHANGELOG.md` (Keep a Changelog, Abschnitte nur Neu / Geändert / Behoben / Sicherheit, Kopf `## [x.y.z] – JJJJ-MM-TT`).
+- **Version:** oberste Version im Changelog = `bot/Cargo.toml` (und `Cargo.lock`) = `spfx/package.json` = `spfx/config/package-solution.json` (vierstellig) = `teams/manifest.json`. SemVer: neue Funktion → Minor, Fehlerbehebung → Patch. Nach einer Versionsänderung `teams/TeamsSPFxApp.zip` neu packen.
+- **Checks vor jedem Commit:**
+  - `cd bot && cargo fmt --check && cargo clippy --release --all-targets -- -D warnings && cargo test --release`
+  - `cd spfx && npm run build` ohne Fehler und Warnungen
+  - `shellcheck -S warning deploy/*.sh`
+- **Commits:** direkt auf `main`. Commit-Titel und -Beschreibung im Antworttext nennen, keine separate Commit-Datei.
+- **Anmeldung:** Der Bot meldet sich bei Graph nur mit Zertifikat an (private_key_jwt). **Kein Client-Secret**, auch nicht als Fallback. Benachrichtigungen der Calling-Plattform immer über deren Token prüfen. Die Schnittstelle der Konsole verlangt Scope `access`, MFA (`amr`) und die Rolle `Vermittlung.Operator`.
+- **Konsole (SPFx):** Daten nur im Namen des angemeldeten Benutzers (`AadHttpClient`, `MSGraphClientV3`, `SPHttpClient`); keine Geheimnisse im Client, keine externen Quellen.
+- **Geheimnisse:** nur in `deploy/.env` und `deploy/secrets/` auf dem Server, nie im Repo oder im Chat.

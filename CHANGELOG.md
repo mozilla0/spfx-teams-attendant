@@ -1,0 +1,22 @@
+# Changelog
+
+Alle nennenswerten Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
+
+## [0.1.0] – 2026-12-18
+
+### Neu
+
+- Telefonie-Bot (`bot/`): nimmt Anrufe auf dem Ressourcenkonto an, spielt Begrüssung und Wartemusik und führt eine Warteschlange.
+- Übernehmen: Der Vermittler holt einen wartenden Anruf mit einem Klick in sein Teams.
+- Direkt weiterleiten aus der Warteschlange an einen Teams-Benutzer oder eine Telefonnummer, Auflegen.
+- Überlauf nach einstellbarer Wartezeit an einen Benutzer oder eine Nummer.
+- Öffnungszeiten mit Ansage ausserhalb der Zeiten, danach Weiterleitung oder Auflegen.
+- Tageszahlen: übernommen, weitergeleitet, Überlauf, aufgelegt in der Warteschlange, ausserhalb der Öffnungszeiten.
+- Konsole als Teams-App (SPFx-Web-Part «Vermittlung»): Warteschlange, Kontakte mit Präsenz, Kalender des gewählten Kontakts, Favoriten.
+- Einrichtungsskript für Ressourcenkonto, Nummer, App-Rolle und Berechtigungen.
+
+### Sicherheit
+
+- Bot meldet sich bei Graph nur mit Zertifikat an (private_key_jwt), ein Client-Secret wird beim Start abgewiesen.
+- Benachrichtigungen der Calling-Plattform werden über deren signiertes Token geprüft.
+- Schnittstelle der Konsole nur mit Zugriffstoken für den Scope `access`, MFA-Pflicht und App-Rolle `Vermittlung.Operator`.

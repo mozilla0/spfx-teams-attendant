@@ -1,0 +1,13 @@
+# Bot
+bot/target
+
+# Betrieb (nie ins Repo)
+.env
+deploy/.env
+deploy/secrets/
+deploy/prompts/
+secrets/
+
+# Editor
+.DS_Store
+.vscode/*.log

@@ -1,0 +1,31 @@
+# Betrieb auf dem Server: deploy/install.sh legt .env und secrets/ an.
+services:
+  bot:
+    image: ${BOT_IMAGE:-ghcr.io/mozilla0/spfx-teams-attendant-bot:latest}
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      ENTRA_CERT_FILE: /run/secrets/entra_cert
+      PROMPT_DIR: /data/prompts
+    secrets:
+      - entra_cert
+    volumes:
+      - ./prompts:/data/prompts:ro
+    # Nur lokal erreichbar; der Reverse Proxy (TLS) leitet weiter.
+    ports:
+      - "127.0.0.1:${BOT_PORT:-8085}:8080"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp
+    healthcheck:
+      test: ["CMD", "/attendant-bot", "version"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+
+secrets:
+  entra_cert:
+    file: ./secrets/entra.pem

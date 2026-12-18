@@ -1,0 +1,110 @@
+import type { MSGraphClientV3 } from '@microsoft/sp-http';
+
+export interface IContact {
+  id: string;
+  name: string;
+  jobTitle: string;
+  department: string;
+  mail: string;
+  phones: string[];
+}
+
+/** Präsenz aus Teams, vereinfacht */
+export type Availability = 'Available' | 'Busy' | 'DoNotDisturb' | 'Away' | 'Offline' | 'Unknown';
+
+export interface IPresence {
+  availability: Availability;
+  activity: string;
+}
+
+export interface IBusy {
+  start: Date;
+  end: Date;
+  status: string;
+}
+
+interface IGraphUser {
+  id: string;
+  displayName?: string;
+  jobTitle?: string;
+  department?: string;
+  mail?: string;
+  userPrincipalName?: string;
+  businessPhones?: string[];
+  mobilePhone?: string;
+  accountEnabled?: boolean;
+  userType?: string;
+}
+
+/** Nummer vergleichbar machen: nur Ziffern, CH-Inland auf +41 */
+export function normalizeNumber(n: string): string {
+  let d = n.replace(/[^\d+]/g, '');
+  if (d.startsWith('00')) d = '+' + d.slice(2);
+  else if (d.startsWith('0')) d = '+41' + d.slice(1);
+  return d;
+}
+
+/** Verzeichnis, Präsenz und Kalender über Microsoft Graph (delegiert) */
+export class DirectoryService {
+  constructor(private readonly graph: MSGraphClientV3) {}
+
+  public async contacts(): Promise<IContact[]> {
+    const result: IContact[] = [];
+    let url: string | undefined =
+      '/users?$select=id,displayName,jobTitle,department,mail,userPrincipalName,businessPhones,mobilePhone,accountEnabled,userType&$top=999';
+    let pages = 0;
+    while (url && pages < 20) {
+      const res: { value: IGraphUser[]; '@odata.nextLink'?: string } = await this.graph.api(url).get();
+      for (const u of res.value) {
+        if (u.accountEnabled === false || u.userType === 'Guest' || !u.mail) continue;
+        const phones = [...(u.businessPhones || []), ...(u.mobilePhone ? [u.mobilePhone] : [])];
+        result.push({
+          id: u.id,
+          name: u.displayName || u.userPrincipalName || u.mail,
+          jobTitle: u.jobTitle || '',
+          department: u.department || '',
+          mail: u.mail,
+          phones
+        });
+      }
+      url = res['@odata.nextLink'];
+      pages++;
+    }
+    return result.sort((a, b) => a.name.localeCompare(b.name, 'de-CH'));
+  }
+
+  public async presence(ids: string[]): Promise<Map<string, IPresence>> {
+    const map = new Map<string, IPresence>();
+    for (let i = 0; i < ids.length; i += 600) {
+      const res: { value: { id: string; availability: Availability; activity: string }[] } = await this.graph
+        .api('/communications/getPresencesByUserId')
+        .post({ ids: ids.slice(i, i + 600) });
+      for (const p of res.value) map.set(p.id, { availability: p.availability, activity: p.activity });
+    }
+    return map;
+  }
+
+  /** Belegte Zeiten von heute (Frei/Gebucht-Angaben, ohne Inhalte) */
+  public async busyToday(mail: string): Promise<IBusy[]> {
+    const start = new Date();
+    start.setHours(0, 0, 0, 0);
+    const end = new Date(start);
+    end.setDate(end.getDate() + 1);
+    const res: {
+      value: { scheduleItems?: { status: string; start: { dateTime: string }; end: { dateTime: string } }[] }[];
+    } = await this.graph.api('/me/calendar/getSchedule').post({
+      schedules: [mail],
+      startTime: { dateTime: start.toISOString(), timeZone: 'UTC' },
+      endTime: { dateTime: end.toISOString(), timeZone: 'UTC' },
+      availabilityViewInterval: 15
+    });
+    const items = res.value[0]?.scheduleItems || [];
+    return items
+      .filter((i) => i.status !== 'free')
+      .map((i) => ({
+        status: i.status,
+        start: new Date(i.start.dateTime + 'Z'),
+        end: new Date(i.end.dateTime + 'Z')
+      }));
+  }
+}

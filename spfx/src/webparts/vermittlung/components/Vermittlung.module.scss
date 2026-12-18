@@ -1,0 +1,643 @@
+// Dunkles Farbschema, wie die übrigen Teams-Apps des Projekts
+.app {
+  --bg: #14181d;
+  --side: #1a1f26;
+  --card: #20262f;
+  --line: #2c3540;
+  --line2: #3a4552;
+  --text: #ffffff;
+  --soft: #d5dde5;
+  --lead: #c4ced8;
+  --sub: #a8b4c0;
+  --gold: #f2c14e;
+  --gold2: #ffd36e;
+  --good: #9bb7d4;
+  --bad: #f08a6c;
+  --free: #6ccb8b;
+
+  background: var(--bg);
+  color: var(--text);
+  font-family: 'Segoe UI', system-ui, sans-serif;
+  font-size: 14px;
+  border-radius: 14px;
+  min-height: 640px;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  overflow: hidden;
+
+  * { box-sizing: border-box; }
+
+  h2 {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--text);
+  }
+
+  button {
+    font-family: inherit;
+    cursor: pointer;
+  }
+
+  button:disabled {
+    opacity: .5;
+    cursor: default;
+  }
+
+  button:focus-visible,
+  input:focus-visible {
+    outline: 2px solid var(--gold);
+    outline-offset: 2px;
+  }
+}
+
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 24px;
+  padding: 12px 20px;
+  background: var(--side);
+  border-bottom: 1px solid var(--line);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.logo {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  background: var(--gold);
+  color: var(--bg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.badgeOpen,
+.badgeClosed {
+  font-size: 12px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line2);
+  color: var(--soft);
+}
+
+.badgeClosed { color: var(--bad); border-color: var(--bad); }
+
+.kpis {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 20px;
+  font-size: 12px;
+  color: var(--sub);
+
+  strong {
+    color: var(--text);
+    font-size: 16px;
+    margin-left: 4px;
+  }
+}
+
+.gold { color: var(--gold) !important; }
+
+.me {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--line2);
+  color: var(--text);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 600;
+}
+
+.error {
+  margin: 12px 16px 0;
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--bad);
+  color: var(--bad);
+  background: #2a1f1d;
+}
+
+.grid {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(260px, 320px) minmax(0, 1fr) minmax(300px, 400px);
+  gap: 16px;
+  padding: 16px;
+
+  @media (max-width: 1100px) {
+    grid-template-columns: 1fr;
+  }
+}
+
+.panel {
+  background: var(--side);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.panelHead,
+.cardHead,
+.calendarHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.eyebrow {
+  font-size: 11px;
+  color: var(--good);
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+
+.sub {
+  font-size: 12px;
+  color: var(--lead);
+}
+
+.empty {
+  margin: 4px 0;
+  color: var(--sub);
+  font-size: 13px;
+}
+
+.call,
+.callActive {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px 12px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.callActive { border-color: var(--gold); }
+
+.callMain {
+  flex: 1 1 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  background: none;
+  border: 0;
+  color: inherit;
+  text-align: left;
+  padding: 0;
+}
+
+.callTop {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.callName { font-weight: 600; }
+
+.waitShort,
+.waitMid,
+.waitLong {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.waitShort { color: var(--soft); }
+.waitMid { color: var(--gold); }
+.waitLong { color: var(--bad); }
+
+.callNumber { font-size: 12px; color: var(--lead); }
+.callPhase { font-size: 11px; color: var(--sub); }
+.callError { flex: 1 1 100%; font-size: 12px; color: var(--bad); }
+
+.spacer { flex: 1; }
+
+.rules {
+  margin: 0;
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 4px 12px;
+  font-size: 12px;
+
+  dt { color: var(--sub); }
+  dd { margin: 0; color: var(--soft); }
+}
+
+.center {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.card,
+.cardMuted {
+  border-radius: 14px;
+  padding: 18px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.card {
+  background: var(--card);
+  border: 1px solid var(--line2);
+}
+
+.cardMuted {
+  background: var(--side);
+  border: 1px solid var(--line);
+
+  p {
+    margin: 0;
+    color: var(--soft);
+    line-height: 1.5;
+  }
+}
+
+.caller {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.avatarLarge {
+  width: 56px;
+  height: 56px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--line);
+  color: var(--gold);
+  font-weight: 700;
+  font-size: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.callerText {
+  flex: 1;
+  min-width: 0;
+}
+
+.callerName {
+  font-size: 22px;
+  font-weight: 700;
+}
+
+.timer { text-align: right; }
+
+.timerValue {
+  font-size: 26px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.flex { flex: 1; }
+
+.primary,
+.primarySmall,
+.secondary,
+.danger {
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  min-height: 44px;
+  padding: 0 18px;
+}
+
+.primary,
+.primarySmall {
+  border: 0;
+  background: var(--gold);
+  color: var(--bg);
+
+  &:hover:not(:disabled) { background: var(--gold2); }
+}
+
+.primarySmall {
+  min-height: 34px;
+  padding: 0 14px;
+  font-size: 12px;
+  margin-left: auto;
+}
+
+.secondary {
+  border: 1px solid var(--line2);
+  background: transparent;
+  color: var(--text);
+  font-weight: 400;
+
+  &:hover:not(:disabled) { border-color: var(--gold); }
+}
+
+.danger {
+  border: 0;
+  background: var(--bad);
+  color: var(--bg);
+}
+
+.numberForm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+
+  label {
+    flex: 1 1 100%;
+    font-size: 12px;
+    color: var(--sub);
+  }
+
+  input {
+    flex: 1 1 200px;
+    height: 44px;
+    border-radius: 10px;
+    border: 1px solid var(--line2);
+    background: var(--bg);
+    color: var(--text);
+    padding: 0 12px;
+    font-size: 14px;
+    font-family: inherit;
+  }
+}
+
+.notice {
+  margin: 0;
+  font-size: 13px;
+  color: var(--gold2);
+}
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+
+  div {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  strong { font-size: 22px; }
+  span { font-size: 12px; color: var(--sub); }
+}
+
+.search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--line2);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--sub);
+
+  input {
+    flex: 1;
+    background: transparent;
+    border: 0;
+    color: var(--text);
+    font-size: 13px;
+    font-family: inherit;
+    outline: none;
+  }
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.chip,
+.chipOn {
+  min-height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  font-size: 12px;
+}
+
+.chip {
+  border: 1px solid var(--line2);
+  background: transparent;
+  color: var(--soft);
+}
+
+.chipOn {
+  border: 0;
+  background: var(--gold);
+  color: var(--bg);
+  font-weight: 600;
+}
+
+.contacts {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 420px;
+  overflow-y: auto;
+}
+
+.contact,
+.contactActive {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  border-radius: 10px;
+}
+
+.contactActive { background: var(--card); }
+
+.contactMain {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: none;
+  border: 0;
+  color: inherit;
+  text-align: left;
+  padding: 4px;
+}
+
+.avatar {
+  position: relative;
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--line);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.dotFree,
+.dotBusy,
+.dotAway,
+.dotOff {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  border: 2px solid var(--side);
+}
+
+.dotFree { background: var(--free); }
+.dotBusy { background: var(--bad); }
+.dotAway { background: var(--gold); }
+.dotOff { background: var(--line2); }
+
+.contactText {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.contactName {
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.contactRole {
+  font-size: 11px;
+  color: var(--sub);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.star,
+.starOn,
+.round {
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.star,
+.starOn {
+  border: 0;
+  background: transparent;
+  color: var(--sub);
+  fill: none;
+}
+
+.starOn {
+  color: var(--gold);
+  fill: var(--gold);
+}
+
+.round {
+  border: 1px solid var(--line2);
+  background: transparent;
+  color: var(--soft);
+}
+
+.calendar {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.timeline {
+  position: relative;
+  height: 26px;
+  border-radius: 8px;
+  background: var(--bg);
+  overflow: hidden;
+}
+
+.slotBusy,
+.slotTentative,
+.slotOof {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+}
+
+.slotBusy { background: var(--bad); }
+.slotTentative { background: var(--line2); }
+.slotOof { background: #8a6fd1; }
+
+.nowLine {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--gold);
+}
+
+.timelineScale {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10px;
+  color: var(--sub);
+}
+
+.footer {
+  padding: 8px 20px 12px;
+  font-size: 11px;
+  color: var(--sub);
+  text-align: right;
+}

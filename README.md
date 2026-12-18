@@ -1,1 +1,183 @@
-# spfx-teams-attendant
+# Vermittlung für Microsoft Teams
+
+Vermittlungskonsole als Teams-App mit eigenem Telefonie-Bot. Anrufe auf eine Nummer (z. B. die Zentrale) landen in einer Warteschlange. Der Vermittler sieht sie in Teams, übernimmt sie oder leitet sie direkt weiter. Daneben stehen Kontakte mit Präsenz und Kalender.
+
+Alles läuft in Microsoft Teams. Die Nummer kann über Direct Routing (eigener SBC) oder einen Calling Plan kommen.
+
+```
+Anrufer ──► Nummer am Ressourcenkonto ──► Bot (dieses Repo, bot/)
+                                            │  Warteschlange, Begrüssung, Wartemusik,
+                                            │  Überlauf, Öffnungszeiten
+                                            ▼
+                     Konsole (SPFx-Web-Part in Teams) ──► «Annehmen» / «Weiterleiten»
+                                                         │
+                                Teams des Vermittlers ◄──┘  oder Kollege / Nummer
+```
+
+| Teil | Ordner | Technik |
+|---|---|---|
+| Telefonie-Bot | `bot/` | Rust (axum), Microsoft Graph Calling API mit service-hosted media |
+| Konsole | `spfx/` | SPFx 1.24 (React), als persönliche Teams-App und als Web Part |
+| Teams-App-Paket | `teams/` | Manifest 1.25 für die Konsole |
+| Betrieb | `deploy/` | Docker Compose, `install.sh`, `ops.sh` |
+| Einrichtung | `scripts/setup.ps1` | Entra ID, Ressourcenkonto, Nummer, Tenant-Eigenschaften |
+
+## Funktionen (Version 0.1)
+
+- **Warteschlange:** Begrüssung, danach Wartemusik in Schleife. Die Konsole zeigt Nummer, Name (aus dem Verzeichnis, falls bekannt), Inland/Ausland und Wartezeit.
+- **Annehmen:** Der Anruf klingelt im Teams des Vermittlers. Halten, Rückfrage und Weiterleiten erledigt er danach direkt im Teams-Gespräch.
+- **Direkt weiterleiten** aus der Warteschlange an einen Kontakt (Teams) oder eine Telefonnummer, **Beenden**.
+- **Überlauf** nach einstellbarer Wartezeit an einen Benutzer oder eine Nummer.
+- **Öffnungszeiten:** ausserhalb Ansage, danach Weiterleitung (z. B. Voicemail-Nummer) oder Auflegen.
+- **Kontakte:** Suche, Favoriten, Filter nach Abteilung, Präsenz aus Teams, belegte Zeiten von heute.
+- **Tageszahlen:** übernommen, weitergeleitet, Überlauf, aufgelegt, geschlossen.
+
+### Grenzen der Plattform
+
+Der Bot steuert das Gespräch nur, solange es zwischen Anrufer und Bot läuft. Microsoft erlaubt Weiterleitungen aus einem Gruppengespräch nur zwischen Teams-Benutzern desselben Tenants, an Telefonnummern nur aus einem Gespräch mit dem Ressourcenkonto. Deshalb übergibt der Bot beim «Annehmen» das ganze Gespräch an den Vermittler. Halten und Rückfrage aus der Konsole heraus sind für eine spätere Version vorgesehen und müssen zuerst im Echtbetrieb getestet werden.
+
+Weitere Grenzen:
+- Die Warteschlange liegt im Speicher des Bots: Ein Neustart beendet wartende Anrufe nicht, verliert aber ihre Anzeige in der Konsole.
+- Präsenz kommt mit einigen Sekunden Verzögerung.
+
+## Einrichtung
+
+### 1. App-Registrierung in Entra ID
+
+1. Neue App-Registrierung, Name **«Vermittlung»** (der Name muss so lauten, die Konsole fordert ihre Berechtigung unter diesem Namen an), Konten nur in diesem Organisationsverzeichnis.
+2. **Kein Client-Secret anlegen.** Der Bot meldet sich nur mit Zertifikat an (Schritt 2).
+3. API-Scope `access`, App-Rolle `Vermittlung.Operator` und die Graph-Berechtigungen `Calls.Initiate.All` und `Calls.JoinGroupCall.All` setzt `scripts/setup.ps1` (Schritt 4).
+4. Conditional Access: Richtlinie «MFA erforderlich» für die Cloud-App «Vermittlung». Der Bot lehnt Zugriffe ohne MFA (`amr`) ab.
+
+### 2. Bot auf dem Server
+
+Voraussetzung: Docker, ein Reverse Proxy mit TLS und eine öffentliche Adresse, z. B. `https://vermittlung.example.ch`. Microsoft ruft darüber `/calling` (Benachrichtigungen) und `/prompts/…` (Ansagen) auf. Der Bot prüft jede Benachrichtigung über das signierte Token der Calling-Plattform. Vor diese Adresse gehört deshalb keine zusätzliche Anmeldeseite.
+
+```bash
+git clone https://github.com/mozilla0/spfx-teams-attendant.git
+cd spfx-teams-attendant/deploy
+./install.sh
+```
+
+`install.sh` fragt Tenant-ID, Anwendungs-ID, Adresse und SharePoint-Adresse ab und legt `.env` an. Ausserdem erzeugt es das Zertifikat `secrets/entra.pem` (RSA 3072, 2 Jahre gültig) und zeigt den öffentlichen Teil `secrets/cert.pem` mit SHA-1-Fingerabdruck an. Diesen Teil in der App-Registrierung unter «Zertifikate & Geheimnisse» hochladen. Der private Schlüssel verlässt den Server nie.
+
+Der Reverse Proxy leitet `https://vermittlung.example.ch` an `http://127.0.0.1:8085` weiter (Port über `BOT_PORT`).
+
+### 3. Azure Bot (Calling)
+
+Der Bot braucht eine Registrierung im Azure Bot Service mit aktiviertem Teams-Kanal für Anrufe. Die kostenlose Stufe F0 genügt.
+
+```bash
+az bot create -g <ressourcengruppe> -n vermittlung-bot --app-type SingleTenant \
+  --appid <anwendungs-id> --tenant-id <tenant-id> --sku F0
+az bot msteams create -g <ressourcengruppe> -n vermittlung-bot \
+  --enable-calling true --calling-web-hook https://vermittlung.example.ch/calling
+```
+
+Im Portal: Azure Bot → Kanäle → Microsoft Teams → Anrufe → «Anrufe aktivieren», Webhook `https://vermittlung.example.ch/calling`.
+
+### 4. Ressourcenkonto, Nummer, Rollen
+
+PowerShell 7 mit den Modulen `Microsoft.Graph.Authentication`, `MicrosoftTeams` und für den letzten Schritt `PnP.PowerShell`:
+
+```powershell
+./scripts/setup.ps1 -ClientId <anwendungs-id> `
+  -ResourceAccountUpn vermittlung@contoso.ch `
+  -PhoneNumber +41441234567 -VoiceRoutingPolicy "<richtlinie>" `
+  -OperatorGroupId <gruppen-id> `
+  -AppCatalogUrl https://contoso.sharepoint.com/sites/appcatalog `
+  -BotUrl https://vermittlung.example.ch -PnPClientId <pnp-app-id>
+```
+
+Das Skript:
+- ergänzt die App-Registrierung (Scope, Rolle, Graph-Berechtigungen mit Zustimmung);
+- weist die Rolle der Gruppe der Vermittler zu;
+- verknüpft das Ressourcenkonto mit der App;
+- weist die kostenlose Lizenz «Microsoft Teams Phone Resource Account» zu;
+- setzt Direct-Routing-Nummer und Voice-Routing-Richtlinie;
+- setzt die Tenant-Eigenschaften `VermittlungBotUrl` und `VermittlungApiResource` für die Teams-App.
+
+Es kann mehrfach laufen. Kann Teams die Nummer noch nicht zuweisen, weil die Lizenz noch nicht verteilt ist, nach etwa 15 Minuten erneut starten.
+
+### 5. Konsole
+
+1. `spfx-teams-attendant.sppkg` (aus den GitHub Actions oder `cd spfx && npm run build`) im App-Katalog hochladen und tenantweit bereitstellen.
+2. SharePoint Admin Center → Erweitert → API-Zugriff: die Anforderungen für Microsoft Graph (`User.Read.All`, `Presence.Read.All`, `Calendars.ReadBasic`) und «Vermittlung / access» genehmigen.
+3. `teams/TeamsSPFxApp.zip` im Teams Admin Center hochladen und den Vermittlern per Setup-Richtlinie anheften.
+
+Als Web Part auf einer SharePoint-Seite können Bot-Adresse und API auch in den Web-Part-Einstellungen stehen. Diese Einträge haben Vorrang vor den Tenant-Eigenschaften.
+
+## Konfiguration (`deploy/.env`)
+
+| Variable | Bedeutung |
+|---|---|
+| `ENTRA_TENANT_ID`, `ENTRA_CLIENT_ID` | Tenant und App-Registrierung |
+| `PUBLIC_URL` | öffentliche https-Adresse des Bots |
+| `CORS_ORIGINS` | SharePoint-Adresse des Tenants (Herkunft der Konsole), mehrere mit Komma |
+| `QUEUE_NAME` | Name der Warteschlange in der Konsole |
+| `OPENING_HOURS` | z. B. `Mo-Fr 08:00-12:00,13:30-17:00; Sa 09:00-11:30`, leer = immer offen |
+| `TIMEZONE` | Standard `Europe/Zurich` |
+| `OVERFLOW_SECONDS`, `OVERFLOW_TARGET` | Überlauf nach Sekunden (15–3600) an Benutzer-ID oder `+41…`; Ziel leer = aus |
+| `CLOSED_TARGET` | Ziel ausserhalb der Öffnungszeiten, leer = nach der Ansage auflegen |
+| `HOLD_MUSIC` | `klavier`, `arpeggio` oder `eigene` |
+| `LANGUAGE`, `REGION` | für Weiterleitungen an Nummern, Standard `de-CH` / `CH` |
+
+### Eigene Ansagen
+
+WAV-Dateien (16 kHz, mono, 16 Bit PCM) unter `deploy/prompts/` haben Vorrang vor den eingebauten Ansagen:
+
+| Datei | Wann |
+|---|---|
+| `begruessung.wav` | beim Eintritt in die Warteschlange |
+| `geschlossen.wav` | ausserhalb der Öffnungszeiten |
+| `wartemusik-eigene.wav` | mit `HOLD_MUSIC=eigene` |
+
+Umwandeln: `ffmpeg -i ansage.mp3 -ar 16000 -ac 1 -c:a pcm_s16le begruessung.wav`
+
+Die eingebauten Ansagen sind mit Piper (Stimme «Kerstin») erzeugt. Die Wartemusik ist selbst erzeugt und frei verwendbar (CC0).
+
+## Betrieb
+
+```bash
+cd deploy
+./ops.sh status     # Container und /health (Version, Zertifikat)
+./ops.sh update     # neues Image, bei Fehler automatisch zurück
+./ops.sh rollback   # vorherige Version
+./ops.sh log 300    # letzte Logzeilen
+```
+
+Telefonnummern stehen im Log nur gekürzt.
+
+### Zertifikat erneuern
+
+Ab 30 Tagen vor Ablauf warnt der Bot täglich im Log, `/health` zeigt die verbleibenden Tage.
+
+1. Auf dem Server neues Zertifikat erzeugen: `mv secrets secrets.alt && ./install.sh` (bestehende `.env` bleibt).
+2. Neues `secrets/cert.pem` in der App-Registrierung **zusätzlich** hochladen.
+3. `docker compose up -d`, Testanruf.
+4. Altes Zertifikat in Entra ID löschen, `secrets.alt` entfernen.
+
+## Schnittstelle des Bots
+
+| Methode | Pfad | Zweck |
+|---|---|---|
+| `POST` | `/calling` | Benachrichtigungen der Calling-Plattform (Token-Prüfung) |
+| `GET` | `/prompts/{name}.wav` | Ansagen und Wartemusik |
+| `GET` | `/health`, `/version` | Zustand, Version und Änderungsprotokoll |
+| `GET` | `/api/state` | Warteschlange und Tageszahlen |
+| `POST` | `/api/calls/{id}/pickup` | an den angemeldeten Vermittler übergeben |
+| `POST` | `/api/calls/{id}/transfer` | `{ "target": "<Benutzer-ID oder +41…>", "label": "…" }` |
+| `POST` | `/api/calls/{id}/hangup` | beenden |
+
+`/api/…` verlangt ein Zugriffstoken für `api://<Anwendungs-ID>` mit Scope `access`, MFA und der Rolle `Vermittlung.Operator`.
+
+## Entwicklung
+
+```bash
+cd bot && cargo fmt --check && cargo clippy --release --all-targets -- -D warnings && cargo test --release
+cd spfx && npm ci && npm run build
+```
+
+## Lizenz
+
+AGPL-3.0, siehe [LICENSE](LICENSE).

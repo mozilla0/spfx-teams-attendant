@@ -1,0 +1,44 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/teams/v1.25/MicrosoftTeams.schema.json",
+  "manifestVersion": "1.25",
+  "version": "0.1.0",
+  "id": "fd673566-a928-425f-a7be-7e510f103944",
+  "developer": {
+    "name": "mozilla0",
+    "websiteUrl": "https://github.com/mozilla0/spfx-teams-attendant",
+    "privacyUrl": "https://github.com/mozilla0/spfx-teams-attendant",
+    "termsOfUseUrl": "https://github.com/mozilla0/spfx-teams-attendant"
+  },
+  "name": {
+    "short": "Vermittlung",
+    "full": "Vermittlung"
+  },
+  "description": {
+    "short": "Vermittlungskonsole: Anrufe annehmen und weiterleiten",
+    "full": "Zeigt die Warteschlange des Telefonie-Bots. Anrufe übernehmen, direkt an Kollegen oder Nummern weiterleiten, Kontakte mit Präsenz und Kalender."
+  },
+  "icons": {
+    "outline": "38d7e8f6-d2fa-41d5-a5f9-682e764f399c_outline.png",
+    "color": "38d7e8f6-d2fa-41d5-a5f9-682e764f399c_color.png"
+  },
+  "accentColor": "#14181D",
+  "staticTabs": [
+    {
+      "entityId": "38d7e8f6-d2fa-41d5-a5f9-682e764f399c",
+      "name": "Vermittlung",
+      "contentUrl": "https://{teamSiteDomain}/_layouts/15/TeamsLogon.aspx?SPFX=true&dest=/_layouts/15/teamshostedapp.aspx%3Fteams%26personal%26componentId=38d7e8f6-d2fa-41d5-a5f9-682e764f399c%26forceLocale={locale}",
+      "websiteUrl": "https://products.office.com/sharepoint/collaboration",
+      "scopes": [
+        "personal"
+      ]
+    }
+  ],
+  "permissions": [
+    "identity"
+  ],
+  "webApplicationInfo": {
+    "resource": "https://{teamSiteDomain}",
+    "id": "00000003-0000-0ff1-ce00-000000000000"
+  },
+  "supportsChannelFeatures": "tier1"
+}

@@ -1,0 +1,22 @@
+{
+  "@microsoft/generator-sharepoint": {
+    "whichFolder": "subdir",
+    "solutionName": "spfx-teams-attendant",
+    "environment": "spo",
+    "packageManager": "npm",
+    "skipFeatureDeployment": true,
+    "useGulp": false,
+    "componentType": "webpart",
+    "template": "react",
+    "componentName": "Vermittlung",
+    "componentDescription": "Vermittlungskonsole",
+    "plusBeta": false,
+    "isCreatingSolution": true,
+    "nodeVersion": "22.23.5",
+    "sdksVersions": {},
+    "version": "1.24.2",
+    "libraryName": "spfx-teams-attendant",
+    "libraryId": "fd673566-a928-425f-a7be-7e510f103944",
+    "solutionShortDescription": "Vermittlungskonsole"
+  }
+}

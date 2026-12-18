@@ -1,0 +1,585 @@
+import * as React from 'react';
+import styles from './Vermittlung.module.scss';
+import type { BotService, ICall, IState } from '../services/BotService';
+import {
+  type Availability,
+  type DirectoryService,
+  type IBusy,
+  type IContact,
+  type IPresence,
+  normalizeNumber
+} from '../services/DirectoryService';
+
+export interface IVermittlungProps {
+  bot?: BotService;
+  directory?: DirectoryService;
+  problem?: string;
+  /** Schlüssel für die Favoriten im Browser */
+  storageKey: string;
+  version: string;
+}
+
+const PRESENCE_TEXT: Record<Availability, string> = {
+  Available: 'Verfügbar',
+  Busy: 'Beschäftigt',
+  DoNotDisturb: 'Nicht stören',
+  Away: 'Abwesend',
+  Offline: 'Offline',
+  Unknown: 'Unbekannt'
+};
+
+const ACTIVITY_TEXT: Record<string, string> = {
+  InACall: 'Im Gespräch',
+  InAConferenceCall: 'Im Gespräch',
+  InAMeeting: 'In Besprechung',
+  Presenting: 'Präsentiert',
+  OutOfOffice: 'Ausser Haus',
+  BeRightBack: 'Gleich zurück'
+};
+
+function presenceClass(a?: Availability): string {
+  switch (a) {
+    case 'Available':
+      return styles.dotFree;
+    case 'Busy':
+    case 'DoNotDisturb':
+      return styles.dotBusy;
+    case 'Away':
+      return styles.dotAway;
+    default:
+      return styles.dotOff;
+  }
+}
+
+function presenceText(p?: IPresence): string {
+  if (!p) return '…';
+  return ACTIVITY_TEXT[p.activity] || PRESENCE_TEXT[p.availability] || p.availability;
+}
+
+function duration(s: number): string {
+  const v = Math.max(0, Math.floor(s));
+  const sec = v % 60;
+  return `${Math.floor(v / 60)}:${sec < 10 ? '0' : ''}${sec}`;
+}
+
+function clock(d: Date): string {
+  return d.toLocaleTimeString('de-CH', { hour: '2-digit', minute: '2-digit' });
+}
+
+/** Nummer lesbar: +41 41 870 12 34 */
+function prettyNumber(n: string): string {
+  const m = /^\+41(\d{2})(\d{3})(\d{2})(\d{2})$/.exec(n);
+  return m ? `+41 ${m[1]} ${m[2]} ${m[3]} ${m[4]}` : n || 'Unterdrückte Nummer';
+}
+
+function initials(name: string): string {
+  const parts = name.split(/[\s,]+/).filter(Boolean);
+  return ((parts[0]?.[0] || '') + (parts[1]?.[0] || '')).toUpperCase() || '?';
+}
+
+const Vermittlung: React.FC<IVermittlungProps> = (props) => {
+  const { bot, directory } = props;
+  const [state, setState] = React.useState<IState | undefined>();
+  const [offset, setOffset] = React.useState(0);
+  const [, setTick] = React.useState(0);
+  const [error, setError] = React.useState<string | undefined>(props.problem);
+  const [notice, setNotice] = React.useState<string | undefined>();
+  const [contacts, setContacts] = React.useState<IContact[]>([]);
+  const [presence, setPresence] = React.useState<Map<string, IPresence>>(new Map());
+  const [search, setSearch] = React.useState('');
+  const [chip, setChip] = React.useState<string>('fav');
+  const [favorites, setFavorites] = React.useState<Set<string>>(() => {
+    try {
+      return new Set<string>(JSON.parse(localStorage.getItem(props.storageKey) || '[]'));
+    } catch {
+      return new Set<string>();
+    }
+  });
+  const [selectedCall, setSelectedCall] = React.useState<string | undefined>();
+  const [selectedContact, setSelectedContact] = React.useState<string | undefined>();
+  const [busy, setBusy] = React.useState<IBusy[] | undefined>();
+  const [number, setNumber] = React.useState('');
+  const [working, setWorking] = React.useState(false);
+
+  // Zustand des Bots alle 2 Sekunden
+  React.useEffect(() => {
+    if (!bot) return undefined;
+    let stop = false;
+    const load = async (): Promise<void> => {
+      try {
+        const s = await bot.state();
+        if (stop) return;
+        setState(s);
+        setOffset(Date.now() / 1000 - s.now);
+        setError(undefined);
+      } catch (e) {
+        if (!stop) setError((e as Error).message);
+      }
+    };
+    const kick = (): void => {
+      load().catch(() => undefined);
+    };
+    kick();
+    const iv = window.setInterval(kick, 2000);
+    const t = window.setInterval(() => setTick((x) => x + 1), 1000);
+    return () => {
+      stop = true;
+      window.clearInterval(iv);
+      window.clearInterval(t);
+    };
+  }, [bot]);
+
+  // Verzeichnis einmal laden
+  React.useEffect(() => {
+    if (!directory) return;
+    directory
+      .contacts()
+      .then(setContacts)
+      .catch((e: Error) => setNotice(`Kontakte nicht ladbar: ${e.message}`));
+  }, [directory]);
+
+  const departments = React.useMemo(() => {
+    const count = new Map<string, number>();
+    contacts.forEach((c) => c.department && count.set(c.department, (count.get(c.department) || 0) + 1));
+    return Array.from(count.entries()).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([d]) => d);
+  }, [contacts]);
+
+  const byNumber = React.useMemo(() => {
+    const m = new Map<string, IContact>();
+    contacts.forEach((c) => c.phones.forEach((p) => m.set(normalizeNumber(p), c)));
+    return m;
+  }, [contacts]);
+
+  const shown = React.useMemo(() => {
+    const q = search.trim().toLowerCase();
+    let list = contacts;
+    if (q) {
+      const digits = q.replace(/\D/g, '');
+      list = list.filter(
+        (c) =>
+          c.name.toLowerCase().includes(q) ||
+          c.department.toLowerCase().includes(q) ||
+          c.jobTitle.toLowerCase().includes(q) ||
+          (digits.length >= 3 && c.phones.some((p) => p.replace(/\D/g, '').includes(digits)))
+      );
+    } else if (chip === 'fav') {
+      list = list.filter((c) => favorites.has(c.id));
+    } else if (chip !== 'all') {
+      list = list.filter((c) => c.department === chip);
+    }
+    return list.slice(0, 150);
+  }, [contacts, search, chip, favorites]);
+
+  // Präsenz der angezeigten Kontakte alle 30 Sekunden
+  const shownIds = shown.map((c) => c.id).join(',');
+  React.useEffect(() => {
+    if (!directory || !shownIds) return undefined;
+    const ids = shownIds.split(',');
+    const load = (): void => {
+      directory
+        .presence(ids)
+        .then((m) =>
+          setPresence((old) => {
+            const next = new Map(old);
+            m.forEach((v, k) => next.set(k, v));
+            return next;
+          })
+        )
+        .catch(() => undefined);
+    };
+    load();
+    const iv = window.setInterval(load, 30000);
+    return () => window.clearInterval(iv);
+  }, [directory, shownIds]);
+
+  const contact = contacts.find((c) => c.id === selectedContact);
+  React.useEffect(() => {
+    setBusy(undefined);
+    if (!directory || !contact) return;
+    directory
+      .busyToday(contact.mail)
+      .then(setBusy)
+      .catch(() => setBusy([]));
+  }, [directory, contact?.id]);
+
+  const calls = state?.calls || [];
+  const call: ICall | undefined = calls.find((c) => c.id === selectedCall) || calls.find((c) => c.phase === 'waiting');
+  const now = Date.now() / 1000 - offset;
+
+  const toggleFavorite = (id: string): void => {
+    const next = new Set(favorites);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    setFavorites(next);
+    try {
+      localStorage.setItem(props.storageKey, JSON.stringify(Array.from(next)));
+    } catch {
+      // Speicher nicht verfügbar
+    }
+  };
+
+  const run = async (action: () => Promise<void>, ok: string): Promise<void> => {
+    setWorking(true);
+    setNotice(undefined);
+    try {
+      await action();
+      setNotice(ok);
+    } catch (e) {
+      setNotice((e as Error).message);
+    } finally {
+      setWorking(false);
+    }
+  };
+
+  /** Aktion ausführen, ohne auf das Ergebnis zu warten */
+  const act = (action: () => Promise<void>, ok: string): void => {
+    run(action, ok).catch(() => undefined);
+  };
+
+  const callerName = (c: ICall): string => c.name || byNumber.get(normalizeNumber(c.number))?.name || 'Unbekannt';
+
+  const phaseText = (c: ICall): string => {
+    switch (c.phase) {
+      case 'incoming':
+        return 'Wird angenommen';
+      case 'transferring':
+        return `Wird verbunden: ${c.transfer_to || ''}`;
+      case 'closed':
+        return 'Ausserhalb Öffnungszeiten';
+      default:
+        return state?.queue_name || 'Warteschlange';
+    }
+  };
+
+  const waitClass = (s: number): string =>
+    s >= (state?.overflow_seconds || 60) * 0.75 ? styles.waitLong : s >= 20 ? styles.waitMid : styles.waitShort;
+
+  return (
+    <div className={styles.app}>
+      <header className={styles.header}>
+        <div className={styles.brand}>
+          <span className={styles.logo} aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <path d="M4 13a8 8 0 0 1 16 0" />
+              <rect x="3" y="13" width="4" height="6" rx="1.5" />
+              <rect x="17" y="13" width="4" height="6" rx="1.5" />
+            </svg>
+          </span>
+          <h1 className={styles.title}>Vermittlung</h1>
+          {state && (
+            <span className={state.open ? styles.badgeOpen : styles.badgeClosed}>
+              {state.queue_name} · {state.open ? 'geöffnet' : 'geschlossen'}
+            </span>
+          )}
+        </div>
+        {state && (
+          <div className={styles.kpis}>
+            <div>
+              Wartend <strong className={styles.gold}>{state.waiting}</strong>
+            </div>
+            <div>
+              Längste Wartezeit <strong>{duration(state.longest_wait)}</strong>
+            </div>
+            <div>
+              Heute übernommen <strong>{state.stats.answered}</strong>
+            </div>
+            <div className={styles.me} title={state.me.upn}>
+              {initials(state.me.name)}
+            </div>
+          </div>
+        )}
+      </header>
+
+      {error && (
+        <div className={styles.error} role="alert">
+          {error}
+        </div>
+      )}
+
+      <main className={styles.grid}>
+        <section className={styles.panel} aria-label="Warteschlange">
+          <div className={styles.panelHead}>
+            <h2>Warteschlange</h2>
+            <span className={styles.eyebrow}>{state?.queue_name || ''}</span>
+          </div>
+          {calls.length === 0 && <p className={styles.empty}>Keine wartenden Anrufe.</p>}
+          {calls.map((c) => {
+            const waited = now - c.arrived;
+            return (
+              <div key={c.id} className={c.id === call?.id ? styles.callActive : styles.call}>
+                <button type="button" className={styles.callMain} onClick={() => setSelectedCall(c.id)}>
+                  <span className={styles.callTop}>
+                    <span className={styles.callName}>{callerName(c)}</span>
+                    <span className={waitClass(waited)}>{duration(waited)}</span>
+                  </span>
+                  <span className={styles.callNumber}>
+                    {prettyNumber(c.number)}
+                    {c.number && !c.number.startsWith('+41') ? ' · Ausland' : ''}
+                  </span>
+                  <span className={styles.callPhase}>{phaseText(c)}</span>
+                </button>
+                {c.phase === 'waiting' && bot && (
+                  <button
+                    type="button"
+                    className={styles.primarySmall}
+                    disabled={working}
+                    onClick={() => act(() => bot.pickup(c.id), 'Anruf kommt in Ihr Teams.')}
+                  >
+                    Annehmen
+                  </button>
+                )}
+                {c.error && <span className={styles.callError}>{c.error}</span>}
+              </div>
+            );
+          })}
+          <div className={styles.spacer} />
+          {state && (
+            <dl className={styles.rules}>
+              <dt>Überlauf</dt>
+              <dd>{state.overflow_seconds ? `nach ${state.overflow_seconds} s` : 'aus'}</dd>
+            </dl>
+          )}
+        </section>
+
+        <section className={styles.center} aria-label="Ausgewählter Anruf">
+          <div className={styles.card}>
+            <div className={styles.cardHead}>
+              <span className={styles.eyebrow}>Ausgewählter Anruf</span>
+              {call && <span className={styles.sub}>{phaseText(call)}</span>}
+            </div>
+            {!call && <p className={styles.empty}>Sobald jemand anruft, erscheint der Anruf hier.</p>}
+            {call && (
+              <>
+                <div className={styles.caller}>
+                  <span className={styles.avatarLarge} aria-hidden="true">
+                    {initials(callerName(call))}
+                  </span>
+                  <div className={styles.callerText}>
+                    <div className={styles.callerName}>{callerName(call)}</div>
+                    <div className={styles.sub}>{prettyNumber(call.number)}</div>
+                  </div>
+                  <div className={styles.timer}>
+                    <div className={styles.timerValue}>{duration(now - call.arrived)}</div>
+                    <div className={styles.sub}>Wartezeit</div>
+                  </div>
+                </div>
+                {bot && call.phase === 'waiting' && (
+                  <div className={styles.actions}>
+                    <button
+                      type="button"
+                      className={styles.primary}
+                      disabled={working}
+                      onClick={() => act(() => bot.pickup(call.id), 'Anruf kommt in Ihr Teams.')}
+                    >
+                      Annehmen
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.secondary}
+                      disabled={working || !contact}
+                      title={contact ? '' : 'Zuerst rechts einen Kontakt wählen'}
+                      onClick={() =>
+                        contact && act(() => bot.transfer(call.id, contact.id, contact.name), `Weitergeleitet an ${contact.name}.`)
+                      }
+                    >
+                      {contact ? `Weiterleiten an ${contact.name}` : 'Weiterleiten an Kontakt'}
+                    </button>
+                    <span className={styles.flex} />
+                    <button
+                      type="button"
+                      className={styles.danger}
+                      disabled={working}
+                      onClick={() => act(() => bot.hangup(call.id), 'Anruf beendet.')}
+                    >
+                      Beenden
+                    </button>
+                  </div>
+                )}
+                {bot && call.phase === 'waiting' && (
+                  <form
+                    className={styles.numberForm}
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const n = number.trim();
+                      if (n) act(() => bot.transfer(call.id, n, n), `Weitergeleitet an ${n}.`);
+                    }}
+                  >
+                    <label htmlFor="vermittlung-nummer">An Nummer weiterleiten</label>
+                    <input
+                      id="vermittlung-nummer"
+                      value={number}
+                      placeholder="+41 …"
+                      inputMode="tel"
+                      onChange={(e) => setNumber(e.target.value)}
+                    />
+                    <button type="submit" className={styles.secondary} disabled={working || !number.trim()}>
+                      Weiterleiten
+                    </button>
+                  </form>
+                )}
+              </>
+            )}
+            {notice && (
+              <p className={styles.notice} role="status">
+                {notice}
+              </p>
+            )}
+          </div>
+
+          <div className={styles.cardMuted}>
+            <h2>So geht es weiter</h2>
+            <p>
+              Mit «Annehmen» klingelt der Anruf in Ihrem Teams. Halten, Rückfrage und Weiterleiten erledigen Sie danach direkt im
+              Teams-Gespräch. Wer gerade frei ist, sehen Sie rechts.
+            </p>
+          </div>
+
+          {state && (
+            <div className={styles.cardMuted}>
+              <h2>Heute</h2>
+              <div className={styles.stats}>
+                <div>
+                  <strong>{state.stats.answered}</strong>
+                  <span>übernommen</span>
+                </div>
+                <div>
+                  <strong>{state.stats.transferred}</strong>
+                  <span>weitergeleitet</span>
+                </div>
+                <div>
+                  <strong>{state.stats.overflow}</strong>
+                  <span>Überlauf</span>
+                </div>
+                <div>
+                  <strong>{state.stats.abandoned}</strong>
+                  <span>aufgelegt</span>
+                </div>
+                <div>
+                  <strong>{state.stats.closed}</strong>
+                  <span>geschlossen</span>
+                </div>
+              </div>
+            </div>
+          )}
+        </section>
+
+        <section className={styles.panel} aria-label="Kontakte">
+          <h2>Kontakte</h2>
+          <label className={styles.search}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+              <circle cx="11" cy="11" r="7" />
+              <path d="m20 20-4-4" />
+            </svg>
+            <span className={styles.srOnly}>Kontakte suchen</span>
+            <input value={search} placeholder="Name, Abteilung, Nummer …" onChange={(e) => setSearch(e.target.value)} />
+          </label>
+          <div className={styles.chips}>
+            {[['fav', 'Favoriten'], ['all', 'Alle'], ...departments.map((d) => [d, d])].map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                className={chip === key ? styles.chipOn : styles.chip}
+                aria-pressed={chip === key}
+                onClick={() => setChip(key)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <div className={styles.contacts}>
+            {shown.length === 0 && (
+              <p className={styles.empty}>
+                {chip === 'fav' && !search ? 'Noch keine Favoriten: unter «Alle» mit dem Stern markieren.' : 'Keine Treffer.'}
+              </p>
+            )}
+            {shown.map((c) => {
+              const p = presence.get(c.id);
+              return (
+                <div key={c.id} className={c.id === selectedContact ? styles.contactActive : styles.contact}>
+                  <button type="button" className={styles.contactMain} onClick={() => setSelectedContact(c.id)}>
+                    <span className={styles.avatar} aria-hidden="true">
+                      {initials(c.name)}
+                      <span className={presenceClass(p?.availability)} />
+                    </span>
+                    <span className={styles.contactText}>
+                      <span className={styles.contactName}>{c.name}</span>
+                      <span className={styles.contactRole}>
+                        {[c.jobTitle || c.department, presenceText(p)].filter(Boolean).join(' · ')}
+                      </span>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className={favorites.has(c.id) ? styles.starOn : styles.star}
+                    aria-label={favorites.has(c.id) ? `${c.name} aus Favoriten entfernen` : `${c.name} zu Favoriten`}
+                    aria-pressed={favorites.has(c.id)}
+                    onClick={() => toggleFavorite(c.id)}
+                  >
+                    <svg width="15" height="15" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                      <path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z" />
+                    </svg>
+                  </button>
+                  {bot && call?.phase === 'waiting' && (
+                    <button
+                      type="button"
+                      className={styles.round}
+                      aria-label={`Anruf an ${c.name} weiterleiten`}
+                      disabled={working}
+                      onClick={() => act(() => bot.transfer(call.id, c.id, c.name), `Weitergeleitet an ${c.name}.`)}
+                    >
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                        <path d="M5 12h14M13 6l6 6-6 6" />
+                      </svg>
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+          {contact && (
+            <div className={styles.calendar}>
+              <div className={styles.calendarHead}>
+                <strong>{contact.name} · heute</strong>
+                <span className={styles.eyebrow}>Kalender</span>
+              </div>
+              <div className={styles.timeline} aria-hidden="true">
+                {(busy || []).map((b, i) => {
+                  const from = Math.max(0, (b.start.getHours() * 60 + b.start.getMinutes() - 7 * 60) / (12 * 60));
+                  const to = Math.min(1, (b.end.getHours() * 60 + b.end.getMinutes() - 7 * 60) / (12 * 60));
+                  if (to <= 0 || from >= 1) return null;
+                  return (
+                    <span
+                      key={i}
+                      className={b.status === 'oof' ? styles.slotOof : b.status === 'tentative' ? styles.slotTentative : styles.slotBusy}
+                      style={{ left: `${from * 100}%`, width: `${Math.max(0.5, (to - from) * 100)}%` }}
+                    />
+                  );
+                })}
+                <span
+                  className={styles.nowLine}
+                  style={{ left: `${Math.min(100, Math.max(0, ((new Date().getHours() * 60 + new Date().getMinutes() - 420) / 720) * 100))}%` }}
+                />
+              </div>
+              <div className={styles.timelineScale}>
+                <span>07:00</span>
+                <span>13:00</span>
+                <span>19:00</span>
+              </div>
+              <div className={styles.sub}>
+                {busy === undefined
+                  ? 'Kalender wird geladen …'
+                  : busy.length === 0
+                    ? 'Heute keine Termine.'
+                    : busy.map((b) => `${clock(b.start)}–${clock(b.end)}`).join(', ')}
+              </div>
+              {contact.phones.length > 0 && <div className={styles.sub}>{contact.phones.join(' · ')}</div>}
+            </div>
+          )}
+        </section>
+      </main>
+      <footer className={styles.footer}>Version {props.version}</footer>
+    </div>
+  );
+};
+
+export default Vermittlung;

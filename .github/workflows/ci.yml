@@ -1,0 +1,92 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bot:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rust-Toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: bot
+
+      - name: Bot prüfen (fmt, clippy, test)
+        working-directory: bot
+        run: |
+          cargo fmt --check
+          cargo clippy --release --all-targets -- -D warnings
+          cargo test --release
+
+      - name: Shell-Skripte prüfen
+        run: shellcheck -S warning deploy/*.sh
+
+      - name: Versionen stimmen überein
+        run: |
+          changelog=$(grep -m1 -oP '^## \[\K[0-9]+\.[0-9]+\.[0-9]+' CHANGELOG.md)
+          cargo=$(grep -m1 -oP '^version = "\K[^"]+' bot/Cargo.toml)
+          npm=$(jq -r .version spfx/package.json)
+          sppkg=$(jq -r .solution.version spfx/config/package-solution.json)
+          teams=$(jq -r .version teams/manifest.json)
+          echo "CHANGELOG $changelog / Cargo $cargo / npm $npm / sppkg $sppkg / Teams $teams"
+          test "$changelog" = "$cargo"
+          test "$changelog" = "$npm"
+          test "$changelog.0" = "$sppkg"
+          test "$changelog" = "$teams"
+
+  image:
+    needs: bot
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Image bauen und pushen
+        run: |
+          version=$(grep -m1 -oP '^version = "\K[^"]+' bot/Cargo.toml)
+          image=ghcr.io/${{ github.repository_owner }}/spfx-teams-attendant-bot
+          docker build -f bot/Dockerfile \
+            --build-arg GIT_COMMIT=${GITHUB_SHA::7} \
+            --build-arg BUILD_DATE=$(date -u +%Y-%m-%d) \
+            -t $image:latest -t $image:$version .
+          docker push $image:latest
+          docker push $image:$version
+
+  spfx:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: spfx
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: spfx/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: spfx-teams-attendant-sppkg
+          path: spfx/sharepoint/solution/*.sppkg

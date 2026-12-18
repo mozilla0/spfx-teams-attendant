@@ -1,0 +1,58 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/spfx-build/package-solution.schema.json",
+  "solution": {
+    "name": "Vermittlung",
+    "id": "fd673566-a928-425f-a7be-7e510f103944",
+    "version": "0.1.0.0",
+    "includeClientSideAssets": true,
+    "skipFeatureDeployment": true,
+    "isDomainIsolated": false,
+    "developer": {
+      "name": "mozilla0",
+      "websiteUrl": "https://github.com/mozilla0/spfx-teams-attendant",
+      "privacyUrl": "https://github.com/mozilla0/spfx-teams-attendant",
+      "termsOfUseUrl": "https://github.com/mozilla0/spfx-teams-attendant",
+      "mpnId": "Undefined-1.24.2"
+    },
+    "metadata": {
+      "shortDescription": {
+        "default": "Vermittlungskonsole für Teams"
+      },
+      "longDescription": {
+        "default": "Warteschlange des Telefonie-Bots, Übernehmen und Weiterleiten von Anrufen, Kontakte mit Präsenz und Kalender. Als persönliche App in Teams und als Web Part nutzbar."
+      },
+      "screenshotPaths": [],
+      "videoUrl": "",
+      "categories": []
+    },
+    "webApiPermissionRequests": [
+      {
+        "resource": "Microsoft Graph",
+        "scope": "User.Read.All"
+      },
+      {
+        "resource": "Microsoft Graph",
+        "scope": "Presence.Read.All"
+      },
+      {
+        "resource": "Microsoft Graph",
+        "scope": "Calendars.ReadBasic"
+      },
+      {
+        "resource": "Vermittlung",
+        "scope": "access"
+      }
+    ],
+    "features": [
+      {
+        "title": "Vermittlung",
+        "description": "Web Part und Teams-App «Vermittlung»",
+        "id": "fc8214c2-52c8-4b50-b000-75bc3cdfa254",
+        "version": "0.1.0.0"
+      }
+    ]
+  },
+  "paths": {
+    "zippedPackage": "solution/spfx-teams-attendant.sppkg"
+  }
+}

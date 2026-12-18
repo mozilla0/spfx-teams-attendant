@@ -1,0 +1,26 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/spfx/client-side-web-part-manifest.schema.json",
+  "id": "38d7e8f6-d2fa-41d5-a5f9-682e764f399c",
+  "alias": "VermittlungWebPart",
+  "componentType": "WebPart",
+
+  // Version aus package.json
+  "version": "*",
+  "manifestVersion": 2,
+
+  "requiresCustomScript": false,
+  "supportedHosts": ["SharePointWebPart", "TeamsPersonalApp", "TeamsTab", "SharePointFullPage"],
+  "supportsThemeVariants": true,
+
+  "preconfiguredEntries": [{
+    "groupId": "5c03119e-3074-46fd-976b-c60198311f70", // Advanced
+    "group": { "default": "Advanced" },
+    "title": { "default": "Vermittlung", "de-DE": "Vermittlung" },
+    "description": { "default": "Vermittlungskonsole: Warteschlange, Weiterleiten, Kontakte mit Präsenz" },
+    "officeFabricIconFontName": "Headset",
+    "properties": {
+      "botUrl": "",
+      "apiResource": ""
+    }
+  }]
+}
