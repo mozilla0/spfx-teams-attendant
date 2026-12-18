@@ -4,7 +4,8 @@
 //! - Benachrichtigungen der Calling-Plattform tragen ein Token, das gegen die veröffentlichten
 //!   Schlüssel der Plattform geprüft wird (Aussteller, Zielgruppe = eigene App-ID, Ablauf).
 //! - Die Konsole ruft die Schnittstelle mit einem Zugriffstoken für `api://<client-id>` auf.
-//!   Geprüft werden Signatur, Aussteller, Tenant, Scope `access`, MFA (`amr`) und die App-Rolle.
+//!   Geprüft werden Signatur, Aussteller, Tenant, Scope `access`, die App-Rolle und – falls im Token
+//!   vorhanden – MFA (`amr`). Tokens aus SharePoint (Konsole) enthalten keinen amr-Claim.
 
 use std::time::{Duration, Instant};
 
@@ -425,14 +426,13 @@ pub fn check_operator(tenant_id: &str, c: AccessClaims) -> Result<Operator, Stri
         .or(c.upn)
         .or(c.unique_name)
         .unwrap_or_default();
-    if !c.amr.iter().any(|m| MFA_METHODS.contains(&m.as_str())) {
+    // Tokens, die SharePoint für die Konsole holt (AadHttpClient), enthalten keinen amr-Claim.
+    // Fehlt amr ganz, gilt die MFA der Anmeldung am Tenant (z. B. Security Defaults).
+    // Ist amr vorhanden, muss eine MFA-Methode darin stehen.
+    if !c.amr.is_empty() && !c.amr.iter().any(|m| MFA_METHODS.contains(&m.as_str())) {
         return Err(format!(
-            "Anmeldung ohne MFA ist nicht erlaubt (Methoden im Token: {}). Conditional-Access-Richtlinie «MFA erforderlich» für die App «Vermittlung» einrichten (siehe README).",
-            if c.amr.is_empty() {
-                "keine".to_string()
-            } else {
-                c.amr.join(", ")
-            }
+            "Anmeldung ohne MFA ist nicht erlaubt (Methoden im Token: {})",
+            c.amr.join(", ")
         ));
     }
     if !c.roles.iter().any(|r| r == ROLE_OPERATOR) {
@@ -507,6 +507,9 @@ mod tests {
             check_operator(TENANT, claims(&["pwd", "mfa"], &[ROLE_OPERATOR], "access")).is_ok()
         );
         assert!(check_operator(TENANT, claims(&["pwd"], &[ROLE_OPERATOR], "access")).is_err());
+        // Token aus SharePoint ohne amr: Rolle, Scope und Tenant genügen
+        assert!(check_operator(TENANT, claims(&[], &[ROLE_OPERATOR], "access")).is_ok());
+        assert!(check_operator(TENANT, claims(&[], &["Andere"], "access")).is_err());
         assert!(check_operator(TENANT, claims(&["mfa"], &["Andere"], "access")).is_err());
         assert!(check_operator(
             TENANT,

@@ -47,7 +47,7 @@ Weitere Grenzen:
 1. Neue App-Registrierung, Name **«Vermittlung»** (der Name muss so lauten, die Konsole fordert ihre Berechtigung unter diesem Namen an), Konten nur in diesem Organisationsverzeichnis.
 2. **Kein Client-Secret anlegen.** Der Bot meldet sich nur mit Zertifikat an (Schritt 2).
 3. API-Scope `access`, App-Rolle `Vermittlung.Operator` und die Graph-Berechtigungen `Calls.Initiate.All` und `Calls.JoinGroupCall.All` setzt `scripts/setup.ps1` (Schritt 4).
-4. Conditional Access: Richtlinie «MFA erforderlich» für die Cloud-App «Vermittlung» (Benutzer: Gruppe der Vermittler). Ohne diese Richtlinie fehlt der MFA-Nachweis (`amr`) im Token, das SharePoint für die Konsole holt, und der Bot meldet «Anmeldung ohne MFA ist nicht erlaubt». Nach dem Einrichten in Teams ab- und wieder anmelden.
+4. MFA: Das Token, das SharePoint für die Konsole holt, enthält keinen `amr`-Claim. Der Bot akzeptiert es mit Tenant, Scope und Rolle; die MFA kommt von der Anmeldung am Tenant (Security Defaults oder Conditional Access). Enthält ein Token `amr` ohne MFA-Methode, lehnt der Bot es ab.
 5. App-Logo: unter «Branding & Eigenschaften» `assets/entra-app-logo.png` hochladen (215 × 215 px).
 
 ### 2. Bot auf dem Server
@@ -194,7 +194,7 @@ Ab 30 Tagen vor Ablauf warnt der Bot täglich im Log, `/health` zeigt die verble
 | `POST` | `/api/calls/{id}/transfer` | `{ "target": "<Benutzer-ID oder +41…>", "label": "…" }` |
 | `POST` | `/api/calls/{id}/hangup` | beenden |
 
-`/api/…` verlangt ein Zugriffstoken für `api://<Anwendungs-ID>` mit Scope `access`, MFA und der Rolle `Vermittlung.Operator`.
+`/api/…` verlangt ein Zugriffstoken für `api://<Anwendungs-ID>` mit Scope `access` und der Rolle `Vermittlung.Operator`; steht `amr` im Token, muss es eine MFA-Methode enthalten.
 
 ## Entwicklung
 

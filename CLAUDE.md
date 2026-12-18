@@ -9,6 +9,6 @@
   - `cd spfx && npm run build` ohne Fehler und Warnungen
   - `shellcheck -S warning deploy/*.sh`
 - **Commits:** direkt auf `main`. Commit-Titel und -Beschreibung im Antworttext nennen, keine separate Commit-Datei.
-- **Anmeldung:** Der Bot meldet sich bei Graph nur mit Zertifikat an (private_key_jwt). **Kein Client-Secret**, auch nicht als Fallback. Benachrichtigungen der Calling-Plattform immer über deren Token prüfen. Die Schnittstelle der Konsole verlangt Scope `access`, MFA (`amr`) und die Rolle `Vermittlung.Operator`.
+- **Anmeldung:** Der Bot meldet sich bei Graph nur mit Zertifikat an (private_key_jwt). **Kein Client-Secret**, auch nicht als Fallback. Benachrichtigungen der Calling-Plattform immer über deren Token prüfen. Die Schnittstelle der Konsole verlangt Scope `access` und die Rolle `Vermittlung.Operator`. Enthält das Token `amr`, muss darin MFA stehen; Tokens ohne `amr` (so liefert SharePoint sie für die Konsole) sind bewusst zugelassen, die MFA kommt dann von der Anmeldung am Tenant. Diese Ausnahme nicht weiter lockern.
 - **Konsole (SPFx):** Daten nur im Namen des angemeldeten Benutzers (`AadHttpClient`, `MSGraphClientV3`, `SPHttpClient`); keine Geheimnisse im Client, keine externen Quellen.
 - **Geheimnisse:** nur in `deploy/.env` und `deploy/secrets/` auf dem Server, nie im Repo oder im Chat.

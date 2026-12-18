@@ -2,6 +2,16 @@
 
 Alle nennenswerten Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.3.1] – 2026-12-18
+
+### Behoben
+
+- Konsole in Teams: «Anmeldung ohne MFA ist nicht erlaubt», obwohl die Anmeldung mit MFA erfolgte. Das Token, das SharePoint für die Konsole holt, enthält keinen `amr`-Claim.
+
+### Sicherheit
+
+- Tokens ohne `amr` werden mit Tenant, Scope `access` und Rolle `Vermittlung.Operator` akzeptiert; die MFA kommt von der Anmeldung am Tenant. Tokens mit `amr` ohne MFA-Methode lehnt der Bot weiterhin ab.
+
 ## [0.3.0] – 2026-12-18
 
 ### Neu
