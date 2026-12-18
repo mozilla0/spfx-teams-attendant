@@ -97,7 +97,10 @@ PowerShell 7 mit den Modulen `Microsoft.Graph.Authentication`, `MicrosoftTeams` 
 ./scripts/setup.ps1 -ClientId <anwendungs-id> `
   -ResourceAccountUpn vermittlung@contoso.ch `
   -PhoneNumber +41441234567 -VoiceRoutingPolicy "<richtlinie>" `
-  -OperatorGroupId <gruppen-id> `
+  -OperatorGroupId <gruppen-id>
+
+# neue PowerShell-Sitzung:
+./scripts/setup.ps1 -ClientId <anwendungs-id> -ResourceAccountUpn vermittlung@contoso.ch -SkipEntra -SkipTeams `
   -AppCatalogUrl https://contoso.sharepoint.com/sites/appcatalog `
   -BotUrl https://vermittlung.example.ch -PnPClientId <pnp-app-id>
 ```
@@ -111,6 +114,8 @@ Das Skript:
 - setzt die Tenant-Eigenschaften `VermittlungBotUrl` und `VermittlungApiResource` für die Teams-App.
 
 Es kann mehrfach laufen. Kann Teams die Nummer noch nicht zuweisen, weil die Lizenz noch nicht verteilt ist, nach etwa 15 Minuten erneut starten.
+
+Die Tenant-Eigenschaften (`-AppCatalogUrl`, `-BotUrl`, `-PnPClientId`) setzt das Skript in einem eigenen Lauf mit `-SkipEntra -SkipTeams` in einer **neuen PowerShell-Sitzung**: PnP.PowerShell stürzt ab, wenn die Graph- oder Teams-Module in derselben Sitzung geladen sind.
 
 ### 5. Konsole
 

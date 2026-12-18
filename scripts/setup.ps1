@@ -44,14 +44,25 @@ function Write-Step($text) { Write-Host "`n== $text ==" -ForegroundColor Cyan }
 function Write-Ok($text) { Write-Host "  ✓ $text" -ForegroundColor Green }
 function Write-Note($text) { Write-Host "  ! $text" -ForegroundColor Yellow }
 
-foreach ($m in 'Microsoft.Graph.Authentication', 'MicrosoftTeams') {
+$needGraph = -not ($SkipEntra -and $SkipTeams)
+$modules = @()
+if ($needGraph) { $modules += 'Microsoft.Graph.Authentication' }
+if (-not $SkipTeams) { $modules += 'MicrosoftTeams' }
+foreach ($m in $modules) {
     if (-not (Get-Module -ListAvailable -Name $m)) {
         throw "Modul $m fehlt: Install-Module $m -Scope CurrentUser"
     }
 }
+# PnP.PowerShell verträgt sich nicht mit den Graph- und Teams-Modulen in derselben Sitzung
+# (Absturz beim Laden der Bibliotheken). Die Tenant-Eigenschaften laufen deshalb separat.
+if ($AppCatalogUrl -and $needGraph) {
+    throw 'Tenant-Eigenschaften (-AppCatalogUrl, -BotUrl) bitte in einer neuen PowerShell-Sitzung separat mit -SkipEntra -SkipTeams setzen.'
+}
 
-Connect-MgGraph -Scopes 'Application.ReadWrite.All', 'AppRoleAssignment.ReadWrite.All', 'User.ReadWrite.All', 'Organization.Read.All' -NoWelcome
-$tenantId = (Get-MgContext).TenantId
+if ($needGraph) {
+    Connect-MgGraph -Scopes 'Application.ReadWrite.All', 'AppRoleAssignment.ReadWrite.All', 'User.ReadWrite.All', 'Organization.Read.All' -NoWelcome
+    $tenantId = (Get-MgContext).TenantId
+}
 
 if (-not $SkipEntra) {
     Write-Step 'App-Registrierung'
@@ -182,13 +193,13 @@ if (-not $SkipTeams) {
     if ($PhoneNumber) {
         Write-Step "Nummer $PhoneNumber"
         try {
-            Set-CsPhoneNumberAssignment -Identity $ResourceAccountUpn -PhoneNumber $PhoneNumber -PhoneNumberType DirectRouting
+            Set-CsPhoneNumberAssignment -Identity $ResourceAccountUpn -PhoneNumber $PhoneNumber -PhoneNumberType DirectRouting -ErrorAction Stop
             Write-Ok 'zugewiesen'
         } catch {
             Write-Note "Zuweisung noch nicht möglich ($($_.Exception.Message)). Meist fehlt die Lizenz noch: in 15 Minuten erneut ausführen."
         }
         if ($VoiceRoutingPolicy) {
-            Grant-CsOnlineVoiceRoutingPolicy -Identity $ResourceAccountUpn -PolicyName $VoiceRoutingPolicy
+            Grant-CsOnlineVoiceRoutingPolicy -Identity $ResourceAccountUpn -PolicyName $VoiceRoutingPolicy -ErrorAction Stop
             Write-Ok "Voice-Routing-Richtlinie «$VoiceRoutingPolicy»"
         }
     }
@@ -209,4 +220,4 @@ Write-Host '  - Azure Bot mit Teams-Kanal und Anrufen anlegen (README, Abschnitt
 Write-Host '  - Paket spfx-teams-attendant.sppkg im App-Katalog hochladen und die API-Berechtigungen'
 Write-Host '    im SharePoint Admin Center genehmigen (Graph und «Vermittlung / access»).'
 Write-Host '  - teams/TeamsSPFxApp.zip im Teams Admin Center hochladen und den Vermittlern zuweisen.'
-Write-Host "  - Tenant: $tenantId"
+if ($tenantId) { Write-Host "  - Tenant: $tenantId" }

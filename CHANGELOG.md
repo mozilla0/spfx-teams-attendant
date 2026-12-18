@@ -2,6 +2,13 @@
 
 Alle nennenswerten Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.2.2] – 2026-12-18
+
+### Behoben
+
+- `setup.ps1`: Scheitert die Zuweisung der Nummer (z. B. weil die Lizenz noch nicht verteilt ist), meldet das Skript nicht mehr fälschlich «zugewiesen».
+- `setup.ps1`: Die Tenant-Eigenschaften für die Teams-App laufen in einem eigenen Lauf (`-SkipEntra -SkipTeams`); PnP.PowerShell stürzte ab, wenn die Graph- und Teams-Module in derselben Sitzung geladen waren.
+
 ## [0.2.1] – 2026-12-18
 
 ### Behoben
