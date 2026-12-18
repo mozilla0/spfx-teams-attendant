@@ -2,6 +2,13 @@
 
 Alle nennenswerten Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.2.0] – 2026-12-18
+
+### Neu
+
+- Bicep-Template und ARM-Vorlage (`deploy/azure/`) für den Azure Bot mit Teams-Kanal und aktivierten Anrufen, Namen nach den Konventionen des Cloud Adoption Framework.
+- App-Logo für die Entra-App-Registrierung (`assets/entra-app-logo.png`).
+
 ## [0.1.0] – 2026-12-18
 
 ### Neu

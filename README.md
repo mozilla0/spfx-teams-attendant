@@ -68,6 +68,18 @@ Der Reverse Proxy leitet `https://vermittlung.example.ch` an `http://127.0.0.1:8
 
 Der Bot braucht eine Registrierung im Azure Bot Service mit aktiviertem Teams-Kanal für Anrufe. Die kostenlose Stufe F0 genügt.
 
+Am einfachsten mit dem Template in `deploy/azure/` (Bicep oder ARM, gleicher Inhalt). Die Namen folgen dem Cloud Adoption Framework (`<Typ>-<Workload>-<Umgebung>-<Region>-<Instanz>`), z. B. `rg-vermittlung-prod-chn-001` und `bot-vermittlung-prod-chn-001`:
+
+```bash
+az group create -n rg-vermittlung-prod-chn-001 -l switzerlandnorth --tags workload=vermittlung environment=prod
+az deployment group create -g rg-vermittlung-prod-chn-001 -f deploy/azure/bot.bicep \
+  -p appId=<anwendungs-id> botUrl=https://vermittlung.example.ch
+```
+
+Ohne Bicep: `-f deploy/azure/azuredeploy.json` mit denselben Parametern, oder im Portal unter «Benutzerdefinierte Bereitstellung» die Datei laden.
+
+Von Hand:
+
 ```bash
 az bot create -g <ressourcengruppe> -n vermittlung-bot --app-type SingleTenant \
   --appid <anwendungs-id> --tenant-id <tenant-id> --sku F0

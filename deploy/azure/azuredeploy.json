@@ -1,0 +1,133 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "description": "Azure Bot für die Vermittlung mit Teams-Kanal und Anrufen. Gleicher Inhalt wie bot.bicep. Namen nach CAF: <Typ>-<Workload>-<Umgebung>-<Region>-<Instanz>."
+  },
+  "parameters": {
+    "appId": {
+      "type": "string",
+      "minLength": 36,
+      "maxLength": 36,
+      "metadata": {
+        "description": "Anwendungs-ID (Client-ID) der App-Registrierung «Vermittlung». Kein Client-Secret nötig."
+      }
+    },
+    "tenantId": {
+      "type": "string",
+      "defaultValue": "[subscription().tenantId]",
+      "metadata": {
+        "description": "Tenant der App-Registrierung"
+      }
+    },
+    "botUrl": {
+      "type": "string",
+      "metadata": {
+        "description": "Öffentliche Adresse des Bots, ohne / am Ende"
+      }
+    },
+    "workload": {
+      "type": "string",
+      "defaultValue": "vermittlung",
+      "metadata": {
+        "description": "Workload-Name"
+      }
+    },
+    "environment": {
+      "type": "string",
+      "defaultValue": "prod",
+      "allowedValues": [
+        "prod",
+        "test",
+        "dev"
+      ],
+      "metadata": {
+        "description": "Umgebung"
+      }
+    },
+    "regionAbbreviation": {
+      "type": "string",
+      "defaultValue": "chn",
+      "metadata": {
+        "description": "Kürzel der Region (chn = Switzerland North, chw = Switzerland West)"
+      }
+    },
+    "instance": {
+      "type": "string",
+      "defaultValue": "001",
+      "metadata": {
+        "description": "Laufnummer"
+      }
+    },
+    "displayName": {
+      "type": "string",
+      "defaultValue": "Vermittlung",
+      "metadata": {
+        "description": "Anzeigename in Teams"
+      }
+    },
+    "tags": {
+      "type": "object",
+      "defaultValue": {
+        "workload": "[parameters('workload')]",
+        "environment": "[parameters('environment')]"
+      },
+      "metadata": {
+        "description": "Tags für alle Ressourcen"
+      }
+    }
+  },
+  "variables": {
+    "botName": "[format('bot-{0}-{1}-{2}-{3}', parameters('workload'), parameters('environment'), parameters('regionAbbreviation'), parameters('instance'))]"
+  },
+  "resources": [
+    {
+      "type": "Microsoft.BotService/botServices",
+      "apiVersion": "2022-09-15",
+      "name": "[variables('botName')]",
+      "location": "global",
+      "kind": "azurebot",
+      "sku": {
+        "name": "F0"
+      },
+      "tags": "[parameters('tags')]",
+      "properties": {
+        "displayName": "[parameters('displayName')]",
+        "endpoint": "[format('{0}/api/messages', parameters('botUrl'))]",
+        "msaAppId": "[parameters('appId')]",
+        "msaAppTenantId": "[parameters('tenantId')]",
+        "msaAppType": "SingleTenant",
+        "publicNetworkAccess": "Enabled"
+      }
+    },
+    {
+      "type": "Microsoft.BotService/botServices/channels",
+      "apiVersion": "2022-09-15",
+      "name": "[format('{0}/{1}', variables('botName'), 'MsTeamsChannel')]",
+      "location": "global",
+      "properties": {
+        "channelName": "MsTeamsChannel",
+        "properties": {
+          "isEnabled": true,
+          "acceptedTerms": true,
+          "enableCalling": true,
+          "callingWebhook": "[format('{0}/calling', parameters('botUrl'))]",
+          "deploymentEnvironment": "CommercialDeployment"
+        }
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.BotService/botServices', variables('botName'))]"
+      ]
+    }
+  ],
+  "outputs": {
+    "botName": {
+      "type": "string",
+      "value": "[variables('botName')]"
+    },
+    "callingWebhook": {
+      "type": "string",
+      "value": "[format('{0}/calling', parameters('botUrl'))]"
+    }
+  }
+}
