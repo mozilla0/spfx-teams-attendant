@@ -47,7 +47,8 @@ Weitere Grenzen:
 1. Neue App-Registrierung, Name **«Vermittlung»** (der Name muss so lauten, die Konsole fordert ihre Berechtigung unter diesem Namen an), Konten nur in diesem Organisationsverzeichnis.
 2. **Kein Client-Secret anlegen.** Der Bot meldet sich nur mit Zertifikat an (Schritt 2).
 3. API-Scope `access`, App-Rolle `Vermittlung.Operator` und die Graph-Berechtigungen `Calls.Initiate.All` und `Calls.JoinGroupCall.All` setzt `scripts/setup.ps1` (Schritt 4).
-4. Conditional Access: Richtlinie «MFA erforderlich» für die Cloud-App «Vermittlung». Der Bot lehnt Zugriffe ohne MFA (`amr`) ab.
+4. App-Logo: unter «Branding & Eigenschaften» `assets/entra-app-logo.png` hochladen (215 × 215 px).
+5. Conditional Access: Richtlinie «MFA erforderlich» für die Cloud-App «Vermittlung». Der Bot lehnt Zugriffe ohne MFA (`amr`) ab.
 
 ### 2. Bot auf dem Server
 
