@@ -2,6 +2,13 @@
 
 Alle nennenswerten Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.4.1] – 2026-12-18
+
+### Behoben
+
+- Kommt eine Weiterleitung oder «Annehmen» nicht zustande, bleibt der Anruf nicht mehr auf «Wird verbunden» stehen: Nach 60 Sekunden ohne Ergebnis geht er zurück in die Warteschlange, die Wartemusik läuft weiter.
+- Die Warteschlange zeigt dann einen verständlichen Hinweis («… nicht erreicht – Anruf wartet wieder») statt der technischen Meldung von Microsoft; Code und Subcode stehen weiterhin im Log.
+
 ## [0.4.0] – 2026-12-18
 
 ### Neu

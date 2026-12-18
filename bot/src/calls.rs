@@ -86,6 +86,21 @@ pub struct Call {
     pub error: Option<String>,
     #[serde(skip)]
     greeted: bool,
+    /// Beginn der laufenden Weiterleitung (Unix-Sekunden)
+    #[serde(skip)]
+    transfer_since: Option<i64>,
+}
+
+/// Nach so vielen Sekunden ohne Ergebnis gilt eine Weiterleitung als gescheitert.
+pub const TRANSFER_TIMEOUT: i64 = 60;
+
+/// Hinweis für die Konsole, wenn eine Weiterleitung nicht geklappt hat.
+fn transfer_hint(target: &str) -> String {
+    if target.is_empty() {
+        "Weiterleitung nicht zustande gekommen – Anruf wartet wieder".into()
+    } else {
+        format!("{target} nicht erreicht – Anruf wartet wieder")
+    }
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -374,6 +389,7 @@ impl Hub {
                         transfer_to: None,
                         error: None,
                         greeted: false,
+                        transfer_since: None,
                     },
                 );
                 if !open {
@@ -399,11 +415,8 @@ impl Hub {
                             data["resultInfo"]["code"],
                             data["resultInfo"]["subcode"]
                         );
-                        c.error = Some(format!(
-                            "Weiterleitung an {} gescheitert: {msg}",
-                            c.transfer_to.clone().unwrap_or_default()
-                        ));
-                        c.transfer_to = None;
+                        c.error = Some(transfer_hint(&c.transfer_to.take().unwrap_or_default()));
+                        c.transfer_since = None;
                         c.phase = Phase::Waiting;
                     } else if c.phase == Phase::Incoming {
                         c.phase = Phase::Waiting;
@@ -469,6 +482,7 @@ impl Hub {
             }
             c.phase = Phase::Transferring;
             c.transfer_to = Some(label.to_string());
+            c.transfer_since = Some(Utc::now().timestamp());
             c.error = None;
         }
         tracing::info!("Weiterleitung {id} → {label}");
@@ -477,6 +491,7 @@ impl Hub {
             if let Some(c) = calls.get_mut(id) {
                 c.phase = Phase::Waiting;
                 c.transfer_to = None;
+                c.transfer_since = None;
                 c.error = Some(e.clone());
             }
             drop(calls);
@@ -506,13 +521,38 @@ impl Hub {
         self.hangup_graph(id).await
     }
 
-    /// Überlauf: lange wartende Anrufe an das Überlaufziel geben.
+    /// Hängende Weiterleitungen zurück in die Warteschlange, danach Überlauf.
     pub async fn tick(&self) {
+        let now = Utc::now().timestamp();
+        let stuck: Vec<String> = {
+            let mut calls = self.calls.lock().await;
+            calls
+                .values_mut()
+                .filter(|c| {
+                    c.phase == Phase::Transferring
+                        && c.transfer_since.is_some_and(|t| now - t >= TRANSFER_TIMEOUT)
+                })
+                .map(|c| {
+                    let target = c.transfer_to.take().unwrap_or_default();
+                    tracing::warn!(
+                        "Weiterleitung {} an {target}: nach {TRANSFER_TIMEOUT} s kein Ergebnis, zurück in die Warteschlange",
+                        c.id
+                    );
+                    c.error = Some(transfer_hint(&target));
+                    c.transfer_since = None;
+                    c.phase = Phase::Waiting;
+                    c.id.clone()
+                })
+                .collect()
+        };
+        for id in stuck {
+            self.play(&id, &[&self.hold()]).await;
+        }
+
         let a = self.active();
         let (Some((target, _)), secs) = (a.overflow, a.settings.overflow_seconds) else {
             return;
         };
-        let now = Utc::now().timestamp();
         let due: Vec<String> = self
             .calls
             .lock()
@@ -573,6 +613,15 @@ pub fn spawn_ticker(hub: Arc<Hub>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hinweis_bei_gescheiterter_weiterleitung() {
+        assert_eq!(
+            transfer_hint("Matthias Hummler"),
+            "Matthias Hummler nicht erreicht – Anruf wartet wieder"
+        );
+        assert!(transfer_hint("").contains("nicht zustande"));
+    }
 
     #[test]
     fn targets() {
