@@ -1,5 +1,7 @@
 # Vermittlung für Microsoft Teams
 
+**Deutsch** · [English](README.en.md)
+
 Vermittlungskonsole als Teams-App mit eigenem Telefonie-Bot. Anrufe auf eine Nummer (z. B. die Zentrale) landen in einer Warteschlange. Der Vermittler sieht sie in Teams, übernimmt sie oder leitet sie direkt weiter. Daneben stehen Kontakte mit Präsenz und Kalender.
 
 Alles läuft in Microsoft Teams. Die Nummer kann über Direct Routing (eigener SBC) oder einen Calling Plan kommen.
@@ -44,6 +46,8 @@ Der Bot steuert das Gespräch nur, solange es zwischen Anrufer und Bot läuft. M
 Weitere Grenzen:
 - Die Warteschlange liegt im Speicher des Bots: Ein Neustart beendet wartende Anrufe nicht, verliert aber ihre Anzeige in der Konsole.
 - Präsenz kommt mit einigen Sekunden Verzögerung.
+- Kommt eine Weiterleitung nicht zustande, meldet Microsoft das teils erst nach rund 30 Sekunden. Spätestens nach 60 Sekunden ohne Ergebnis geht der Anruf zurück in die Warteschlange, die Konsole zeigt einen Hinweis.
+- Über Direct Routing schickt Teams beim Weiterleiten an einen Teams-Benutzer ein REFER ohne Benutzerteil an den SBC. Der SBC muss das auflösen können ([freeswitch-teams](https://github.com/mozilla0/freeswitch-teams) ab 0.14.1).
 
 ## Einrichtung
 
@@ -51,7 +55,7 @@ Weitere Grenzen:
 
 1. Neue App-Registrierung, Name **«Vermittlung»** (der Name muss so lauten, die Konsole fordert ihre Berechtigung unter diesem Namen an), Konten nur in diesem Organisationsverzeichnis.
 2. **Kein Client-Secret anlegen.** Der Bot meldet sich nur mit Zertifikat an (Schritt 2).
-3. API-Scope `access`, App-Rolle `Vermittlung.Operator` und die Graph-Berechtigungen `Calls.Initiate.All` und `Calls.JoinGroupCall.All` setzt `scripts/setup.ps1` (Schritt 4).
+3. API-Scope `access`, die App-Rollen `Vermittlung.Operator` und `Vermittlung.Admin` und die Graph-Berechtigungen `Calls.Initiate.All` und `Calls.JoinGroupCall.All` setzt `scripts/setup.ps1` (Schritt 4).
 4. MFA: Das Token, das SharePoint für die Konsole holt, enthält keinen `amr`-Claim. Der Bot akzeptiert es mit Tenant, Scope und Rolle; die MFA kommt von der Anmeldung am Tenant (Security Defaults oder Conditional Access). Enthält ein Token `amr` ohne MFA-Methode, lehnt der Bot es ab.
 5. App-Logo: unter «Branding & Eigenschaften» `assets/entra-app-logo.png` hochladen (215 × 215 px).
 
@@ -102,7 +106,7 @@ PowerShell 7 mit den Modulen `Microsoft.Graph.Authentication`, `MicrosoftTeams` 
 ./scripts/setup.ps1 -ClientId <anwendungs-id> `
   -ResourceAccountUpn vermittlung@contoso.ch `
   -PhoneNumber +41441234567 -VoiceRoutingPolicy "<richtlinie>" `
-  -OperatorGroupId <gruppen-id>
+  -OperatorGroupId <gruppen-id> -AdminGroupId <gruppen-id>
 
 # neue PowerShell-Sitzung:
 ./scripts/setup.ps1 -ClientId <anwendungs-id> -ResourceAccountUpn vermittlung@contoso.ch -SkipEntra -SkipTeams `
@@ -112,7 +116,7 @@ PowerShell 7 mit den Modulen `Microsoft.Graph.Authentication`, `MicrosoftTeams` 
 
 Das Skript:
 - ergänzt die App-Registrierung (Scope, Rolle, Graph-Berechtigungen mit Zustimmung);
-- weist die Rolle der Gruppe der Vermittler zu;
+- weist die Rollen den Gruppen der Vermittler und der Admins zu;
 - verknüpft das Ressourcenkonto mit der App;
 - weist die kostenlose Lizenz «Microsoft Teams Phone Resource Account» zu;
 - setzt Direct-Routing-Nummer und Voice-Routing-Richtlinie;
@@ -213,8 +217,24 @@ Ab 30 Tagen vor Ablauf warnt der Bot täglich im Log, `/health` zeigt die verble
 | `POST` | `/api/calls/{id}/pickup` | an den angemeldeten Vermittler übergeben |
 | `POST` | `/api/calls/{id}/transfer` | `{ "target": "<Benutzer-ID oder +41…>", "label": "…" }` |
 | `POST` | `/api/calls/{id}/hangup` | beenden |
+| `GET`, `POST` | `/api/admin/settings` | Einstellungen lesen und speichern (nur `Vermittlung.Admin`) |
+| `GET`, `POST`, `DELETE` | `/api/admin/prompts/{name}` | Ansage anhören, hochladen, auf die eingebaute zurücksetzen (nur `Vermittlung.Admin`) |
 
-`/api/…` verlangt ein Zugriffstoken für `api://<Anwendungs-ID>` mit Scope `access` und der Rolle `Vermittlung.Operator`; steht `amr` im Token, muss es eine MFA-Methode enthalten.
+`/api/…` verlangt ein Zugriffstoken für `api://<Anwendungs-ID>` mit Scope `access` und der Rolle `Vermittlung.Operator` oder `Vermittlung.Admin`; steht `amr` im Token, muss es eine MFA-Methode enthalten.
+
+## Häufige Fragen
+
+**Brauche ich Teams Premium oder eine kommerzielle Vermittlungskonsole?**
+Nein. Nötig sind Teams Phone für die Vermittler, die kostenlose Lizenz «Teams Phone Resource Account» für die Nummer des Bots und ein Azure Bot in der kostenlosen Stufe F0.
+
+**Funktioniert es mit Direct Routing?**
+Ja, im Einsatz mit einem FreeSWITCH-SBC ([freeswitch-teams](https://github.com/mozilla0/freeswitch-teams)). Eine Nummer aus einem Calling Plan geht ebenso.
+
+**Brauche ich einen Windows-Server für den Bot?**
+Nein. Die Medien bleiben bei Microsoft (service-hosted media); der Bot steuert nur die Gespräche und läuft als kleiner Linux-Container.
+
+**Wo liegen die Daten?**
+Die Warteschlange liegt nur im Speicher des Bots. Einstellungen und hochgeladene Ansagen liegen auf dem eigenen Server unter `deploy/data/`. Kontakte, Präsenz und Kalender liest die Konsole über Microsoft Graph im Namen des angemeldeten Benutzers.
 
 ## Entwicklung
 
