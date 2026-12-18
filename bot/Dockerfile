@@ -11,6 +11,9 @@ COPY bot ./bot
 RUN cd bot && cargo build --release --locked
 
 FROM gcr.io/distroless/cc-debian12:nonroot
+LABEL org.opencontainers.image.source="https://github.com/mozilla0/spfx-teams-attendant" \
+      org.opencontainers.image.description="Telefonie-Bot der Vermittlungskonsole" \
+      org.opencontainers.image.licenses="AGPL-3.0-only"
 COPY --from=build /src/bot/target/release/attendant-bot /attendant-bot
 USER nonroot
 EXPOSE 8080

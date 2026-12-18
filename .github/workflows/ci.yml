@@ -61,16 +61,32 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Image bauen und pushen
+      - name: Version und Build-Angaben
+        id: meta
         run: |
-          version=$(grep -m1 -oP '^version = "\K[^"]+' bot/Cargo.toml)
-          image=ghcr.io/${{ github.repository_owner }}/spfx-teams-attendant-bot
-          docker build -f bot/Dockerfile \
-            --build-arg GIT_COMMIT=${GITHUB_SHA::7} \
-            --build-arg BUILD_DATE=$(date -u +%Y-%m-%d) \
-            -t $image:latest -t $image:$version .
-          docker push $image:latest
-          docker push $image:$version
+          echo "version=$(grep -m1 -oP '^## \[\K[0-9]+\.[0-9]+\.[0-9]+' CHANGELOG.md)" >> "$GITHUB_OUTPUT"
+          echo "commit=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+          echo "date=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Image bauen und hochladen
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: bot/Dockerfile
+          push: ${{ github.ref == 'refs/heads/main' }}
+          build-args: |
+            GIT_COMMIT=${{ steps.meta.outputs.commit }}
+            BUILD_DATE=${{ steps.meta.outputs.date }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          tags: |
+            ghcr.io/mozilla0/spfx-teams-attendant-bot:latest
+            ghcr.io/mozilla0/spfx-teams-attendant-bot:${{ steps.meta.outputs.version }}
+            ghcr.io/mozilla0/spfx-teams-attendant-bot:sha-${{ steps.meta.outputs.commit }}
+          cache-from: type=gha,scope=bot
+          cache-to: type=gha,mode=max,scope=bot
 
   spfx:
     runs-on: ubuntu-latest
