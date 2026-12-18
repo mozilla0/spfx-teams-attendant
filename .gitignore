@@ -6,6 +6,7 @@ bot/target
 deploy/.env
 deploy/secrets/
 deploy/prompts/
+deploy/data/
 secrets/
 
 # Editor

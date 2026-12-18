@@ -19,6 +19,8 @@ case "${1:-status}" in
       echo "Abbruch: In .env steht noch ein Client-Secret. Erst auf Zertifikat umstellen (README)."
       exit 1
     fi
+    # Datenverzeichnis für Einstellungen (ab 0.4.0)
+    mkdir -p data && chown 65532:65532 data 2>/dev/null || true
     current=$(docker compose images -q bot 2>/dev/null | head -n1 || true)
     [ -n "$current" ] && docker tag "$current" attendant-bot:rollback
     docker compose pull

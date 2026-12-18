@@ -2,6 +2,24 @@
 
 Alle nennenswerten Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.4.0] – 2026-12-18
+
+### Neu
+
+- Reiter «Einstellungen» in der Konsole, nur für die neue App-Rolle `Vermittlung.Admin`: Name der Warteschlange, Öffnungszeiten pro Wochentag mit bis zu vier Zeitfenstern, Feiertage und Betriebsferien, Überlauf (Sekunden und Ziel), Ziel ausserhalb der Öffnungszeiten, Wartemusik.
+- Ziele als Kontakt aus dem Verzeichnis oder als Telefonnummer wählbar.
+- Eigene Ansagen (Begrüssung, ausserhalb der Öffnungszeiten) und eigene Wartemusik hochladen, anhören und zurücksetzen; der Bot wandelt WAV, MP3, M4A, OGG und FLAC um.
+- Änderungen gelten sofort, ohne Neustart; gespeichert in `deploy/data/`.
+- `setup.ps1 -AdminGroupId` weist die Rolle `Vermittlung.Admin` einer Gruppe zu.
+
+### Geändert
+
+- Docker Compose bindet `deploy/data/` beschreibbar ein; `ops.sh update` legt das Verzeichnis mit den passenden Rechten an.
+
+### Sicherheit
+
+- Einstellungen und Ansagen nur mit Rolle `Vermittlung.Admin`; jede Änderung wird mit Benutzer protokolliert.
+
 ## [0.3.3] – 2026-12-18
 
 ### Behoben

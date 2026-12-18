@@ -11,6 +11,8 @@ services:
       - entra_cert
     volumes:
       - ./prompts:/data/prompts:ro
+      # Einstellungen und in der Konsole hochgeladene Ansagen (Besitzer UID 65532)
+      - ./data:/data/state
     # Nur lokal erreichbar; der Reverse Proxy (TLS) leitet weiter.
     ports:
       - "127.0.0.1:${BOT_PORT:-8085}:8080"

@@ -31,8 +31,44 @@ export interface IState {
   longest_wait: number;
   overflow_seconds?: number;
   stats: IStats;
-  me: { oid: string; name: string; upn: string };
+  me: { oid: string; name: string; upn: string; admin: boolean };
+  overflow_label?: string;
   version: string;
+}
+
+export interface ITargetSetting {
+  target: string;
+  label: string;
+}
+
+export interface IHoliday {
+  date: string;
+  name: string;
+}
+
+export interface ISettings {
+  queue_name: string;
+  always_open: boolean;
+  /** Mo bis So, je Liste von [von, bis] */
+  week: string[][][];
+  holidays: IHoliday[];
+  overflow_seconds: number;
+  overflow?: ITargetSetting;
+  closed?: ITargetSetting;
+  hold_music: string;
+}
+
+export interface IPromptInfo {
+  key: string;
+  label: string;
+  custom: boolean;
+  seconds?: number;
+}
+
+export interface IAdminSettings {
+  settings: ISettings;
+  prompts: IPromptInfo[];
+  timezone: string;
 }
 
 /**
@@ -78,5 +114,47 @@ export class BotService {
 
   public hangup(id: string): Promise<void> {
     return this.post(`/api/calls/${encodeURIComponent(id)}/hangup`);
+  }
+
+  // ---------- Einstellungen (Rolle Vermittlung.Admin) ----------
+
+  public async settings(): Promise<IAdminSettings> {
+    const res = await this.client.get(`${this.baseUrl}/api/admin/settings`, AadHttpClient.configurations.v1);
+    await this.check(res);
+    return res.json();
+  }
+
+  public saveSettings(s: ISettings): Promise<void> {
+    return this.post('/api/admin/settings', s);
+  }
+
+  /** Ansage als Audio-Daten zum Anhören */
+  public async promptAudio(key: string): Promise<Blob> {
+    const res = await this.client.get(
+      `${this.baseUrl}/api/admin/prompts/${encodeURIComponent(key)}`,
+      AadHttpClient.configurations.v1
+    );
+    await this.check(res);
+    return new Blob([await res.arrayBuffer()], { type: 'audio/wav' });
+  }
+
+  public async uploadPrompt(key: string, file: File): Promise<IPromptInfo[]> {
+    const res = await this.client.post(
+      `${this.baseUrl}/api/admin/prompts/${encodeURIComponent(key)}`,
+      AadHttpClient.configurations.v1,
+      { headers: { 'Content-Type': 'application/octet-stream' }, body: file }
+    );
+    await this.check(res);
+    return res.json();
+  }
+
+  public async deletePrompt(key: string): Promise<IPromptInfo[]> {
+    const res = await this.client.fetch(
+      `${this.baseUrl}/api/admin/prompts/${encodeURIComponent(key)}`,
+      AadHttpClient.configurations.v1,
+      { method: 'DELETE' }
+    );
+    await this.check(res);
+    return res.json();
   }
 }

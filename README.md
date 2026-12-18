@@ -31,6 +31,7 @@ Anrufer ──► Nummer am Ressourcenkonto ──► Bot (dieses Repo, bot/)
 - **Öffnungszeiten:** ausserhalb Ansage, danach Weiterleitung (z. B. Voicemail-Nummer) oder Auflegen.
 - **Kontakte:** Suche, Favoriten, Filter nach Abteilung, Präsenz aus Teams, belegte Zeiten von heute.
 - **Tageszahlen:** übernommen, weitergeleitet, Überlauf, aufgelegt, geschlossen.
+- **Einstellungen in der Konsole** (nur Rolle `Vermittlung.Admin`): Name der Warteschlange, Öffnungszeiten pro Wochentag, Feiertage, Überlauf und Ziel ausserhalb der Öffnungszeiten (Kontakt oder Nummer), Wartemusik, eigene Ansagen hochladen und anhören (WAV, MP3, M4A, OGG, FLAC – der Bot wandelt sie um).
 
 ### Grenzen der Plattform
 
@@ -131,6 +132,17 @@ Die Tenant-Eigenschaften (`-AppCatalogUrl`, `-BotUrl`, `-PnPClientId`) setzt das
 3. `teams/TeamsSPFxApp.zip` im Teams Admin Center hochladen und den Vermittlern per Setup-Richtlinie anheften.
 
 Als Web Part auf einer SharePoint-Seite können Bot-Adresse und API auch in den Web-Part-Einstellungen stehen. Diese Einträge haben Vorrang vor den Tenant-Eigenschaften.
+
+## Einstellungen und Rollen
+
+| Rolle | Darf |
+|---|---|
+| `Vermittlung.Operator` | Konsole bedienen: annehmen, weiterleiten, beenden |
+| `Vermittlung.Admin` | zusätzlich den Reiter «Einstellungen» |
+
+Die Rollen werden in Entra ID unter Unternehmensanwendungen → «Vermittlung» → Benutzer und Gruppen zugewiesen, oder mit `setup.ps1 -OperatorGroupId … -AdminGroupId …`. Rollen gelten erst nach einer neuen Anmeldung in Teams.
+
+Die Werte in `deploy/.env` sind die Vorgabe. Sobald in der Konsole gespeichert wird, gelten die Einstellungen aus `deploy/data/settings.json`; hochgeladene Ansagen liegen in `deploy/data/prompts/`. Beides gehört in die Datensicherung.
 
 ## Konfiguration (`deploy/.env`)
 

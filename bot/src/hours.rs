@@ -74,6 +74,46 @@ impl Hours {
         Ok(h)
     }
 
+    /// Aus der Wochenansicht der Einstellungen (Mo = 0), Zeiten als «HH:MM».
+    pub fn from_week(always: bool, week: &[Vec<[String; 2]>]) -> Result<Self, String> {
+        let mut h = Hours {
+            always,
+            ..Default::default()
+        };
+        if always {
+            return Ok(h);
+        }
+        if week.len() != 7 {
+            return Err("Öffnungszeiten: sieben Wochentage erwartet".into());
+        }
+        for (d, slots) in week.iter().enumerate() {
+            if slots.len() > 4 {
+                return Err(format!("{}: höchstens vier Zeitfenster", DAYS[d].0));
+            }
+            for [a, b] in slots {
+                let (a, b) = (minutes(a)?, minutes(b)?);
+                if a >= b {
+                    return Err(format!("{}: Ende muss nach dem Beginn liegen", DAYS[d].0));
+                }
+                h.slots[d].push((a, b));
+            }
+            h.slots[d].sort_unstable();
+        }
+        Ok(h)
+    }
+
+    /// Wochenansicht für die Einstellungen
+    pub fn to_week(&self) -> (bool, Vec<Vec<[String; 2]>>) {
+        let f = |m: u32| format!("{:02}:{:02}", m / 60, m % 60);
+        (
+            self.always,
+            self.slots
+                .iter()
+                .map(|d| d.iter().map(|&(a, b)| [f(a), f(b)]).collect())
+                .collect(),
+        )
+    }
+
     /// Ist zu dieser lokalen Zeit geöffnet?
     pub fn is_open<T: Datelike + Timelike>(&self, now: &T) -> bool {
         if self.always {
@@ -107,6 +147,25 @@ mod tests {
         assert!(!h.is_open(&at(2026, 12, 18, 17, 0)));
         assert!(h.is_open(&at(2026, 12, 19, 10, 0)));
         assert!(!h.is_open(&at(2026, 12, 20, 10, 0)));
+    }
+
+    #[test]
+    fn week_roundtrip() {
+        let h = Hours::parse("Mo-Fr 08:00-12:00,13:30-17:00").unwrap();
+        let (always, week) = h.to_week();
+        assert!(!always);
+        assert_eq!(
+            week[0],
+            vec![
+                ["08:00".to_string(), "12:00".to_string()],
+                ["13:30".to_string(), "17:00".to_string()]
+            ]
+        );
+        assert!(week[6].is_empty());
+        let h2 = Hours::from_week(false, &week).unwrap();
+        assert!(h2.is_open(&at(2026, 12, 18, 9, 0)));
+        assert!(!h2.is_open(&at(2026, 12, 20, 9, 0)));
+        assert!(Hours::from_week(false, &week[..3]).is_err());
     }
 
     #[test]

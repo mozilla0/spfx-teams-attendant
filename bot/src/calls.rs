@@ -19,6 +19,7 @@ use tokio::sync::Mutex;
 
 use crate::config::Config;
 use crate::entra::{is_guid, Entra};
+use crate::settings::Active;
 
 const GRAPH: &str = "https://graph.microsoft.com/v1.0";
 
@@ -121,6 +122,8 @@ pub struct Hub {
     http: reqwest::Client,
     calls: Mutex<HashMap<String, Call>>,
     stats: Mutex<Stats>,
+    /// geltende Einstellungen (in der Konsole änderbar)
+    active: std::sync::RwLock<Active>,
 }
 
 /// Gesprächs-ID aus `/communications/calls/{id}` oder `/app/calls/{id}/operations/…`
@@ -140,7 +143,7 @@ fn masked(n: &str) -> String {
 }
 
 impl Hub {
-    pub fn new(cfg: Arc<Config>, entra: Arc<Entra>) -> Arc<Self> {
+    pub fn new(cfg: Arc<Config>, entra: Arc<Entra>, active: Active) -> Arc<Self> {
         let today = cfg.local_now().date_naive();
         Arc::new(Self {
             cfg,
@@ -151,7 +154,33 @@ impl Hub {
                 .expect("HTTP-Client"),
             calls: Mutex::new(HashMap::new()),
             stats: Mutex::new(Stats::new(today)),
+            active: std::sync::RwLock::new(active),
         })
+    }
+
+    /// Aktuelle Einstellungen (Kopie)
+    pub fn active(&self) -> Active {
+        self.active.read().expect("Einstellungen").clone()
+    }
+
+    /// Neue Einstellungen übernehmen (gilt sofort)
+    pub fn set_active(&self, a: Active) {
+        *self.active.write().expect("Einstellungen") = a;
+    }
+
+    fn hold(&self) -> String {
+        self.active
+            .read()
+            .expect("Einstellungen")
+            .hold_prompt
+            .clone()
+    }
+
+    fn is_open(&self) -> bool {
+        self.active
+            .read()
+            .expect("Einstellungen")
+            .is_open(&self.cfg.local_now())
     }
 
     // ---------- Graph ----------
@@ -328,7 +357,7 @@ impl Hub {
                     .as_str()
                     .or(ident["phone"]["displayName"].as_str())
                     .map(str::to_string);
-                let open = self.cfg.hours.is_open(&self.cfg.local_now());
+                let open = self.is_open();
                 tracing::info!(
                     "Eingehend {id} von {} ({})",
                     masked(&number),
@@ -385,9 +414,9 @@ impl Hub {
                 };
                 match phase {
                     Phase::Waiting if !greeted => {
-                        self.play(id, &["begruessung", &self.cfg.hold_music]).await
+                        self.play(id, &["begruessung", &self.hold()]).await
                     }
-                    Phase::Waiting => self.play(id, &[&self.cfg.hold_music]).await,
+                    Phase::Waiting => self.play(id, &[&self.hold()]).await,
                     Phase::Closed if !greeted => self.play(id, &["geschlossen"]).await,
                     _ => {}
                 }
@@ -400,10 +429,10 @@ impl Hub {
         let phase = self.calls.lock().await.get(id).map(|c| c.phase);
         match phase {
             // Wartemusik in Schleife
-            Some(Phase::Waiting) => self.play(id, &[&self.cfg.hold_music]).await,
-            Some(Phase::Closed) => match self.cfg.closed_target.clone() {
-                Some(t) => {
-                    if let Err(e) = self.transfer(id, t, "Ziel ausserhalb Öffnungszeiten").await {
+            Some(Phase::Waiting) => self.play(id, &[&self.hold()]).await,
+            Some(Phase::Closed) => match self.active().closed {
+                Some((t, label)) => {
+                    if let Err(e) = self.transfer(id, t, &label).await {
                         tracing::warn!("{e}");
                         let _ = self.hangup_graph(id).await;
                     }
@@ -451,7 +480,7 @@ impl Hub {
                 c.error = Some(e.clone());
             }
             drop(calls);
-            self.play(id, &[&self.cfg.hold_music]).await;
+            self.play(id, &[&self.hold()]).await;
             return Err(e);
         }
         Ok(())
@@ -479,8 +508,8 @@ impl Hub {
 
     /// Überlauf: lange wartende Anrufe an das Überlaufziel geben.
     pub async fn tick(&self) {
-        let (Some(target), secs) = (self.cfg.overflow_target.clone(), self.cfg.overflow_seconds)
-        else {
+        let a = self.active();
+        let (Some((target, _)), secs) = (a.overflow, a.settings.overflow_seconds) else {
             return;
         };
         let now = Utc::now().timestamp();
@@ -502,6 +531,8 @@ impl Hub {
 
     /// Zustand für die Konsole
     pub async fn snapshot(&self) -> Value {
+        let a = self.active();
+        let open = a.is_open(&self.cfg.local_now());
         let mut list: Vec<Call> = self.calls.lock().await.values().cloned().collect();
         list.sort_by_key(|c| c.arrived);
         let now = Utc::now().timestamp();
@@ -515,13 +546,14 @@ impl Hub {
         self.count(|_| {}).await;
         let stats = self.stats.lock().await.clone();
         json!({
-            "queue_name": self.cfg.queue_name,
-            "open": self.cfg.hours.is_open(&self.cfg.local_now()),
+            "queue_name": a.settings.queue_name,
+            "open": open,
             "now": now,
             "calls": list,
             "waiting": waiting,
             "longest_wait": longest,
-            "overflow_seconds": self.cfg.overflow_target.as_ref().map(|_| self.cfg.overflow_seconds),
+            "overflow_seconds": a.overflow.as_ref().map(|_| a.settings.overflow_seconds),
+            "overflow_label": a.overflow.as_ref().map(|o| o.1.clone()),
             "stats": stats,
         })
     }

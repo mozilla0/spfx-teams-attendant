@@ -23,6 +23,9 @@ const MFA_METHODS: &[&str] = &["mfa", "ngcmfa", "fido"];
 /// App-Rolle, die die Konsole bedienen darf
 pub const ROLE_OPERATOR: &str = "Vermittlung.Operator";
 
+/// App-Rolle, die zusätzlich die Einstellungen ändern darf
+pub const ROLE_ADMIN: &str = "Vermittlung.Admin";
+
 /// OpenID-Konfiguration der Calling-Plattform (Schlüssel für Benachrichtigungen)
 const CALLING_OPENID: &str = "https://api.aps.skype.com/v1/.well-known/OpenIdConfiguration";
 const CALLING_ISSUERS: &[&str] = &[
@@ -124,6 +127,8 @@ pub struct Operator {
     pub oid: String,
     pub name: String,
     pub upn: String,
+    /// darf die Einstellungen ändern (Rolle Vermittlung.Admin)
+    pub admin: bool,
 }
 
 #[derive(Deserialize)]
@@ -435,10 +440,14 @@ pub fn check_operator(tenant_id: &str, c: AccessClaims) -> Result<Operator, Stri
             c.amr.join(", ")
         ));
     }
-    if !c.roles.iter().any(|r| r == ROLE_OPERATOR) {
-        return Err(format!("Keine Berechtigung (Rolle {ROLE_OPERATOR} fehlt)"));
+    let admin = c.roles.iter().any(|r| r == ROLE_ADMIN);
+    if !admin && !c.roles.iter().any(|r| r == ROLE_OPERATOR) {
+        return Err(format!(
+            "Keine Berechtigung (Rolle {ROLE_OPERATOR} oder {ROLE_ADMIN} fehlt)"
+        ));
     }
     Ok(Operator {
+        admin,
         name: c.name.unwrap_or_else(|| upn.clone()),
         upn,
         oid: c.oid,
@@ -510,6 +519,10 @@ mod tests {
         // Token aus SharePoint ohne amr: Rolle, Scope und Tenant genügen
         assert!(check_operator(TENANT, claims(&[], &[ROLE_OPERATOR], "access")).is_ok());
         assert!(check_operator(TENANT, claims(&[], &["Andere"], "access")).is_err());
+        let op = check_operator(TENANT, claims(&["mfa"], &[ROLE_OPERATOR], "access")).unwrap();
+        assert!(!op.admin);
+        let ad = check_operator(TENANT, claims(&["mfa"], &[ROLE_ADMIN], "access")).unwrap();
+        assert!(ad.admin);
         assert!(check_operator(TENANT, claims(&["mfa"], &["Andere"], "access")).is_err());
         assert!(check_operator(
             TENANT,

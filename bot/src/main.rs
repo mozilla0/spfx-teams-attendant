@@ -4,10 +4,12 @@
 //! - `GET /prompts/{name}.wav`: Ansagen und Wartemusik (Microsoft lädt sie von hier)
 //! - `/api/…`: Schnittstelle für die Konsole (Zugriffstoken mit MFA und Rolle Vermittlung.Operator)
 
+mod audio;
 mod calls;
 mod config;
 mod entra;
 mod hours;
+mod settings;
 mod version;
 
 use std::sync::Arc;
@@ -100,6 +102,157 @@ async fn calling(State(st): State<AppState>, headers: HeaderMap, body: Bytes) ->
     StatusCode::ACCEPTED.into_response()
 }
 
+/// Ansage suchen: in der Konsole hochgeladen, dann PROMPT_DIR, dann eingebaut
+async fn prompt_bytes(cfg: &Config, name: &str) -> Option<Vec<u8>> {
+    let uploaded = std::path::Path::new(&cfg.data_dir)
+        .join("prompts")
+        .join(format!("{name}.wav"));
+    if let Ok(b) = tokio::fs::read(&uploaded).await {
+        return Some(b);
+    }
+    let own = std::path::Path::new(&cfg.prompt_dir).join(format!("{name}.wav"));
+    if let Ok(b) = tokio::fs::read(&own).await {
+        return Some(b);
+    }
+    PROMPTS
+        .iter()
+        .find(|(n, _)| *n == name)
+        .map(|(_, b)| b.to_vec())
+}
+
+fn uploaded_path(cfg: &Config, p: audio::Prompt) -> std::path::PathBuf {
+    std::path::Path::new(&cfg.data_dir)
+        .join("prompts")
+        .join(format!("{}.wav", p.file_stem()))
+}
+
+async fn admin(st: &AppState, h: &HeaderMap) -> Result<Operator, Response> {
+    let op = operator(st, h).await?;
+    if !op.admin {
+        return Err(err(
+            StatusCode::FORBIDDEN,
+            "Einstellungen nur mit der Rolle Vermittlung.Admin",
+        ));
+    }
+    Ok(op)
+}
+
+async fn prompt_info(cfg: &Config) -> Value {
+    let mut list = Vec::new();
+    for p in audio::PROMPTS {
+        let custom = tokio::fs::metadata(uploaded_path(cfg, p)).await.is_ok();
+        let seconds = prompt_bytes(cfg, p.file_stem())
+            .await
+            .and_then(|b| audio::wav_seconds(&b));
+        list.push(json!({
+            "key": p.key(),
+            "label": p.label(),
+            "custom": custom,
+            "seconds": seconds,
+        }));
+    }
+    json!(list)
+}
+
+async fn admin_get_settings(State(st): State<AppState>, headers: HeaderMap) -> Response {
+    if let Err(r) = admin(&st, &headers).await {
+        return r;
+    }
+    let a = st.hub.active();
+    Json(json!({
+        "settings": a.settings,
+        "prompts": prompt_info(&st.cfg).await,
+        "timezone": st.cfg.tz.name(),
+    }))
+    .into_response()
+}
+
+async fn admin_save_settings(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+    Json(s): Json<settings::Settings>,
+) -> Response {
+    let op = match admin(&st, &headers).await {
+        Ok(o) => o,
+        Err(r) => return r,
+    };
+    let active = match s.activate() {
+        Ok(a) => a,
+        Err(e) => return err(StatusCode::BAD_REQUEST, e),
+    };
+    if let Err(e) = settings::save(&st.cfg.data_dir, &active.settings).await {
+        tracing::warn!("{e}");
+        return err(StatusCode::INTERNAL_SERVER_ERROR, e);
+    }
+    tracing::info!("Einstellungen geändert durch {}", op.upn);
+    st.hub.set_active(active);
+    StatusCode::NO_CONTENT.into_response()
+}
+
+async fn admin_get_prompt(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+    Path(key): Path<String>,
+) -> Response {
+    if let Err(r) = admin(&st, &headers).await {
+        return r;
+    }
+    let Some(p) = audio::Prompt::parse(&key) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    match prompt_bytes(&st.cfg, p.file_stem()).await {
+        Some(b) => ([(header::CONTENT_TYPE, "audio/wav")], b).into_response(),
+        None => err(StatusCode::NOT_FOUND, "Keine Datei vorhanden"),
+    }
+}
+
+async fn admin_upload_prompt(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+    Path(key): Path<String>,
+    body: Bytes,
+) -> Response {
+    let op = match admin(&st, &headers).await {
+        Ok(o) => o,
+        Err(r) => return r,
+    };
+    let Some(p) = audio::Prompt::parse(&key) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let data = body.to_vec();
+    let wav = match tokio::task::spawn_blocking(move || audio::convert(&data, p)).await {
+        Ok(Ok(w)) => w,
+        Ok(Err(e)) => return err(StatusCode::BAD_REQUEST, e),
+        Err(_) => return err(StatusCode::INTERNAL_SERVER_ERROR, "Umwandlung abgebrochen"),
+    };
+    if let Err(e) = audio::store(&uploaded_path(&st.cfg, p), &wav).await {
+        tracing::warn!("Ansage nicht speicherbar: {e}");
+        return err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("Datei nicht speicherbar: {e}"),
+        );
+    }
+    tracing::info!("{} hochgeladen durch {}", p.label(), op.upn);
+    Json(prompt_info(&st.cfg).await).into_response()
+}
+
+async fn admin_delete_prompt(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+    Path(key): Path<String>,
+) -> Response {
+    let op = match admin(&st, &headers).await {
+        Ok(o) => o,
+        Err(r) => return r,
+    };
+    let Some(p) = audio::Prompt::parse(&key) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let _ = tokio::fs::remove_file(uploaded_path(&st.cfg, p)).await;
+    tracing::info!("{} gelöscht durch {}", p.label(), op.upn);
+    Json(prompt_info(&st.cfg).await).into_response()
+}
+
 async fn prompt(State(st): State<AppState>, Path(file): Path<String>) -> Response {
     let Some(name) = file.strip_suffix(".wav") else {
         return StatusCode::NOT_FOUND.into_response();
@@ -107,13 +260,8 @@ async fn prompt(State(st): State<AppState>, Path(file): Path<String>) -> Respons
     if !name.chars().all(|c| c.is_ascii_lowercase() || c == '-') {
         return StatusCode::NOT_FOUND.into_response();
     }
-    let own = std::path::Path::new(&st.cfg.prompt_dir).join(format!("{name}.wav"));
-    let bytes: Vec<u8> = match tokio::fs::read(&own).await {
-        Ok(b) => b,
-        Err(_) => match PROMPTS.iter().find(|(n, _)| *n == name) {
-            Some((_, b)) => b.to_vec(),
-            None => return StatusCode::NOT_FOUND.into_response(),
-        },
+    let Some(bytes) = prompt_bytes(&st.cfg, name).await else {
+        return StatusCode::NOT_FOUND.into_response();
     };
     (
         [
@@ -261,7 +409,8 @@ async fn main() {
         tracing::warn!("Zertifikat läuft in {days} Tagen ab – rechtzeitig erneuern (README)");
     }
 
-    let hub = Hub::new(cfg.clone(), entra.clone());
+    let active = settings::load(&cfg);
+    let hub = Hub::new(cfg.clone(), entra.clone(), active);
     calls::spawn_ticker(hub.clone());
     {
         // tägliche Warnung bei bald ablaufendem Zertifikat
@@ -285,7 +434,7 @@ async fn main() {
         .collect();
     let cors = CorsLayer::new()
         .allow_origin(AllowOrigin::list(origins))
-        .allow_methods([Method::GET, Method::POST])
+        .allow_methods([Method::GET, Method::POST, Method::DELETE])
         .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE])
         .max_age(std::time::Duration::from_secs(600));
 
@@ -299,6 +448,19 @@ async fn main() {
         .route("/api/calls/{id}/pickup", post(api_pickup))
         .route("/api/calls/{id}/transfer", post(api_transfer))
         .route("/api/calls/{id}/hangup", post(api_hangup))
+        .route(
+            "/api/admin/settings",
+            get(admin_get_settings).post(admin_save_settings),
+        )
+        .route(
+            "/api/admin/prompts/{key}",
+            get(admin_get_prompt)
+                .post(admin_upload_prompt)
+                .delete(admin_delete_prompt)
+                .layer(axum::extract::DefaultBodyLimit::max(
+                    audio::MAX_UPLOAD + 1024,
+                )),
+        )
         .layer(cors);
     let app = Router::new()
         .route("/health", get(health))

@@ -2,6 +2,7 @@ import * as React from 'react';
 import styles from './Vermittlung.module.scss';
 import type { BotService, ICall, IState } from '../services/BotService';
 import { RELEASES } from '../changelog.generated';
+import Einstellungen from './Einstellungen';
 import {
   type Availability,
   type DirectoryService,
@@ -102,6 +103,7 @@ const Vermittlung: React.FC<IVermittlungProps> = (props) => {
   const [number, setNumber] = React.useState('');
   const [working, setWorking] = React.useState(false);
   const [showVersion, setShowVersion] = React.useState(false);
+  const [tab, setTab] = React.useState<'konsole' | 'einstellungen'>('konsole');
 
   // Zustand des Bots alle 2 Sekunden
   React.useEffect(() => {
@@ -277,6 +279,28 @@ const Vermittlung: React.FC<IVermittlungProps> = (props) => {
             </svg>
           </span>
           <h1 className={styles.title}>Vermittlung</h1>
+          {state?.me.admin && (
+            <div className={styles.tabs} role="tablist">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === 'konsole'}
+                className={tab === 'konsole' ? styles.tabOn : styles.tab}
+                onClick={() => setTab('konsole')}
+              >
+                Konsole
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === 'einstellungen'}
+                className={tab === 'einstellungen' ? styles.tabOn : styles.tab}
+                onClick={() => setTab('einstellungen')}
+              >
+                Einstellungen
+              </button>
+            </div>
+          )}
           {state && (
             <span className={state.open ? styles.badgeOpen : styles.badgeClosed}>
               {state.queue_name} · {state.open ? 'geöffnet' : 'geschlossen'}
@@ -307,7 +331,11 @@ const Vermittlung: React.FC<IVermittlungProps> = (props) => {
         </div>
       )}
 
-      <main className={styles.grid}>
+      {tab === 'einstellungen' && bot && state?.me.admin && (
+        <Einstellungen bot={bot} contacts={contacts} onSaved={() => undefined} />
+      )}
+
+      <main className={styles.grid} hidden={tab === 'einstellungen'}>
         <section className={styles.panel} aria-label="Warteschlange">
           <div className={styles.panelHead}>
             <h2>Warteschlange</h2>
@@ -347,7 +375,9 @@ const Vermittlung: React.FC<IVermittlungProps> = (props) => {
           {state && (
             <dl className={styles.rules}>
               <dt>Überlauf</dt>
-              <dd>{state.overflow_seconds ? `nach ${state.overflow_seconds} s` : 'aus'}</dd>
+              <dd>
+                {state.overflow_seconds ? `nach ${state.overflow_seconds} s → ${state.overflow_label || ''}` : 'aus'}
+              </dd>
             </dl>
           )}
         </section>

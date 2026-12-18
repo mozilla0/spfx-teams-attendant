@@ -27,6 +27,7 @@ param(
     [string]$VoiceRoutingPolicy,
     [string]$DisplayName = 'Vermittlung',
     [ValidatePattern('^[0-9a-fA-F-]{36}$')][string]$OperatorGroupId,
+    [ValidatePattern('^[0-9a-fA-F-]{36}$')][string]$AdminGroupId,
     [string]$UsageLocation = 'CH',
     [string]$AppCatalogUrl,
     [string]$BotUrl,
@@ -37,6 +38,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $roleValue = 'Vermittlung.Operator'
+$adminRoleValue = 'Vermittlung.Admin'
 # Anrufe annehmen, weiterleiten und beenden (Anwendungsberechtigungen)
 $graphAppPermissions = @('Calls.Initiate.All', 'Calls.JoinGroupCall.All')
 
@@ -99,6 +101,17 @@ if (-not $SkipEntra) {
         }
         $patch.appRoles = $roles
     }
+    if (-not ($roles | Where-Object value -eq $adminRoleValue)) {
+        $roles += @{
+            id                 = [guid]::NewGuid().ToString()
+            value              = $adminRoleValue
+            displayName        = 'Vermittlung verwalten'
+            description        = 'Darf vermitteln und die Einstellungen (Öffnungszeiten, Ansagen, Überlauf) ändern.'
+            allowedMemberTypes = @('User')
+            isEnabled          = $true
+        }
+        $patch.appRoles = $roles
+    }
     if ($patch.Count) {
         Invoke-MgGraphRequest PATCH "v1.0/applications/$($app.id)" -Body ($patch | ConvertTo-Json -Depth 6) -ContentType 'application/json'
         Write-Ok 'API-Scope «access» und App-Rolle ergänzt'
@@ -132,16 +145,18 @@ if (-not $SkipEntra) {
         Write-Ok "$perm erteilt"
     }
 
-    if ($OperatorGroupId) {
-        Write-Step 'Rolle Vermittlung.Operator der Gruppe zuweisen'
-        $app = Invoke-MgGraphRequest GET "v1.0/applications/$($app.id)"
-        $roleId = ($app.appRoles | Where-Object value -eq $roleValue).id
+    $app = Invoke-MgGraphRequest GET "v1.0/applications/$($app.id)"
+    foreach ($pair in @(@($OperatorGroupId, $roleValue), @($AdminGroupId, $adminRoleValue))) {
+        $groupId, $value = $pair
+        if (-not $groupId) { continue }
+        Write-Step "Rolle $value der Gruppe zuweisen"
+        $roleId = ($app.appRoles | Where-Object value -eq $value).id
         $assigned = (Invoke-MgGraphRequest GET "v1.0/servicePrincipals/$($sp.id)/appRoleAssignedTo").value |
-            Where-Object { $_.principalId -eq $OperatorGroupId -and $_.appRoleId -eq $roleId }
+            Where-Object { $_.principalId -eq $groupId -and $_.appRoleId -eq $roleId }
         if ($assigned) {
             Write-Ok 'bereits zugewiesen'
         } else {
-            $body = @{ principalId = $OperatorGroupId; resourceId = $sp.id; appRoleId = $roleId } | ConvertTo-Json
+            $body = @{ principalId = $groupId; resourceId = $sp.id; appRoleId = $roleId } | ConvertTo-Json
             Invoke-MgGraphRequest POST "v1.0/servicePrincipals/$($sp.id)/appRoleAssignedTo" -Body $body -ContentType 'application/json' | Out-Null
             Write-Ok 'zugewiesen'
         }

@@ -23,6 +23,8 @@ pub struct Config {
     pub closed_target: Option<Target>,
     pub hold_music: String,
     pub prompt_dir: String,
+    /// beschreibbares Datenverzeichnis (Einstellungen, eigene Ansagen)
+    pub data_dir: String,
     pub language: String,
     pub region: String,
 }
@@ -108,6 +110,7 @@ impl Config {
             closed_target: target("CLOSED_TARGET")?,
             hold_music,
             prompt_dir: var("PROMPT_DIR", "/data/prompts"),
+            data_dir: var("DATA_DIR", "/data/state"),
             language: var("LANGUAGE", "de-CH"),
             region: var("REGION", "CH"),
         })

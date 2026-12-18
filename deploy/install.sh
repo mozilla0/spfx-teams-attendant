@@ -40,8 +40,10 @@ if grep -qiE '^(ENTRA_)?CLIENT_SECRET=' .env; then
   exit 1
 fi
 
-mkdir -p secrets prompts
+mkdir -p secrets prompts data
 chmod 700 secrets
+# Container-Benutzer «nonroot» (UID 65532) schreibt Einstellungen und Ansagen
+chown 65532:65532 data 2>/dev/null || true
 if [ ! -f secrets/entra.pem ]; then
   echo "== Zertifikat für Entra ID erzeugen (RSA 3072, 2 Jahre) =="
   openssl req -x509 -newkey rsa:3072 -sha256 -days 730 -nodes \
