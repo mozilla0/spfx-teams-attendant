@@ -8,12 +8,14 @@ import type {
   ISettings,
   ITargetSetting
 } from '../services/BotService';
-import type { IContact } from '../services/DirectoryService';
+import type { DirectoryService, IContact } from '../services/DirectoryService';
+import Kontaktgruppen from './Kontaktgruppen';
 import { type Key, t } from '../i18n';
 
 export interface IEinstellungenProps {
   bot: BotService;
   contacts: IContact[];
+  directory?: DirectoryService;
   /** nach dem Speichern (Konsole neu laden) */
   onSaved: () => void;
 }
@@ -130,7 +132,7 @@ function newQueue(template: IQueueSettings, taken: string[]): IQueueSettings {
   };
 }
 
-const Einstellungen: React.FC<IEinstellungenProps> = ({ bot, contacts, onSaved }) => {
+const Einstellungen: React.FC<IEinstellungenProps> = ({ bot, contacts, directory, onSaved }) => {
   const [data, setData] = React.useState<IAdminSettings | undefined>();
   const [s, setS] = React.useState<ISettings | undefined>();
   const [qi, setQi] = React.useState(0);
@@ -547,6 +549,13 @@ const Einstellungen: React.FC<IEinstellungenProps> = ({ bot, contacts, onSaved }
           />
         )}
       </section>
+
+      <Kontaktgruppen
+        groups={s.contact_groups || []}
+        contacts={contacts}
+        directory={directory}
+        onChange={(contact_groups) => setS({ ...s, contact_groups })}
+      />
 
       <section className={styles.card}>
         <h2>{t('prompts')}</h2>

@@ -2,6 +2,16 @@
 
 Alle nennenswerten Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.7.0] – 2026-12-19
+
+### Neu
+
+- Kontaktgruppen: Im Tab Einstellungen legt ein Admin fest, welche Chips über der Kontaktliste stehen – Abteilungen (Feld «Abteilung» in Entra ID) oder Entra-Gruppen bzw. Teams, mit eigener Beschriftung und Reihenfolge. Gruppen zählen auch Mitglieder verschachtelter Gruppen. Alle Vermittler sehen dieselben Chips; ohne Eintrag bleiben es die fünf grössten Abteilungen.
+
+### Geändert
+
+- Der Web Part verlangt zusätzlich die delegierte Graph-Berechtigung `GroupMember.Read.All` (Gruppen suchen und Mitglieder lesen). Nach dem Hochladen im SharePoint Admin Center unter «API-Zugriff» genehmigen.
+
 ## [0.6.1] – 2026-12-19
 
 ### Geändert

@@ -60,6 +60,14 @@ export interface ICallback {
   seconds?: number;
 }
 
+/** Chip der Kontaktliste: Abteilung oder Entra-Gruppe */
+export interface IContactGroup {
+  kind: 'department' | 'group';
+  /** Abteilung bzw. Objekt-ID der Gruppe */
+  value: string;
+  label: string;
+}
+
 export interface IState {
   queues: IQueue[];
   now: number;
@@ -68,6 +76,8 @@ export interface IState {
   longest_wait: number;
   stats: IStats;
   callbacks: ICallback[];
+  /** leer: die grössten Abteilungen automatisch */
+  contact_groups?: IContactGroup[];
   me: { oid: string; name: string; upn: string; admin: boolean };
   version: string;
 }
@@ -102,6 +112,7 @@ export interface IQueueSettings {
 export interface ISettings {
   queues: IQueueSettings[];
   hold_music: string;
+  contact_groups?: IContactGroup[];
 }
 
 /** Ressourcenkonto, das schon angerufen wurde */

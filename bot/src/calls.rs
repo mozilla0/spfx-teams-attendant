@@ -940,6 +940,7 @@ impl Hub {
             "longest_wait": longest,
             "stats": stats,
             "callbacks": self.callbacks.open().await,
+            "contact_groups": a.settings.contact_groups,
         })
     }
 }

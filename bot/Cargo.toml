@@ -1,6 +1,6 @@
 [package]
 name = "attendant-bot"
-version = "0.6.1"
+version = "0.7.0"
 edition = "2021"
 description = "Telefonie-Bot für die Vermittlungskonsole in Teams"
 license = "AGPL-3.0-only"

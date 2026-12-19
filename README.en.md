@@ -37,7 +37,7 @@ Caller ──► number on the resource account ──► bot (this repo, bot/)
 - **Transfer directly** from the queue to a contact (Teams) or a phone number, **hang up**.
 - **Overflow** after a configurable waiting time to a user or a number.
 - **Opening hours:** outside them an announcement plays, then the call is forwarded (e.g. to a voicemail number) or ended.
-- **Contacts:** search, favourites, filter by department, presence from Teams, today's busy times.
+- **Contacts:** search, favourites, presence from Teams, today's busy times. Filter chips by department or Entra group/team, set under Settings › Contact groups (without entries: the five largest departments).
 - **Several queues:** one queue per resource account (number), each with its own languages, opening hours, holidays, overflow and behaviour outside opening hours, e.g. one per branch. The console shows them together or filtered.
 - **Language menu:** if a queue has several languages, the caller chooses with a key ("Pour le français, appuyez sur le 1 …"). Without a key the first language applies after 20 seconds.
 - **Voicemail:** outside opening hours the caller can leave a message (up to 2 minutes, end with # or silence).
@@ -142,7 +142,7 @@ The script sets the tenant properties (`-AppCatalogUrl`, `-BotUrl`, `-PnPClientI
 ### 5. Console
 
 1. Upload `spfx-teams-attendant.sppkg` (from GitHub Actions or `cd spfx && npm run build`) to the app catalog and deploy it tenant-wide.
-2. SharePoint admin center → Advanced → API access: approve the requests for Microsoft Graph (`User.Read.All`, `Presence.Read.All`, `Calendars.ReadBasic`) and "Vermittlung / access".
+2. SharePoint admin center → Advanced → API access: approve the requests for Microsoft Graph (`User.Read.All`, `Presence.Read.All`, `Calendars.ReadBasic`, `GroupMember.Read.All`) and "Vermittlung / access".
 3. Upload `teams/TeamsSPFxApp.zip` in the Teams admin center and pin it for the attendants with a setup policy.
 
 As a web part on a SharePoint page, bot address and API can also be set in the web part properties. These take precedence over the tenant properties.

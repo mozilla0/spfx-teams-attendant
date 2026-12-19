@@ -1,6 +1,6 @@
 import * as React from 'react';
 import styles from './Vermittlung.module.scss';
-import type { BotService, ICall, ICallback, IState } from '../services/BotService';
+import type { BotService, ICall, ICallback, IContactGroup, IState } from '../services/BotService';
 import { RELEASES } from '../changelog.generated';
 import Einstellungen from './Einstellungen';
 import { getLanguage, locale, t, tryT } from '../i18n';
@@ -183,6 +183,30 @@ const Vermittlung: React.FC<IVermittlungProps> = (props) => {
     return Array.from(count.entries()).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([d]) => d);
   }, [contacts]);
 
+  // Chips der Kontaktliste: eingestellte Kontaktgruppen, sonst die grössten Abteilungen
+  const groupsKey = JSON.stringify(state?.contact_groups || []);
+  const groupChips = React.useMemo((): { key: string; label: string; group?: IContactGroup }[] => {
+    const configured: IContactGroup[] = JSON.parse(groupsKey);
+    if (configured.length > 0) {
+      return configured.map((g, i) => ({ key: `g${i}:${g.kind}:${g.value}`, label: g.label, group: g }));
+    }
+    return departments.map((d) => ({ key: `d:${d}`, label: d, group: { kind: 'department', value: d, label: d } }));
+  }, [groupsKey, departments]);
+  const chipKey = activeChip === 'fav' || activeChip === 'all' || groupChips.some((g) => g.key === activeChip) ? activeChip : 'all';
+  const chipGroup = groupChips.find((g) => g.key === chipKey)?.group;
+
+  // Mitglieder von Gruppen, erst beim Anklicken geladen
+  const [members, setMembers] = React.useState<Map<string, Set<string> | 'error'>>(new Map());
+  const groupId = chipGroup?.kind === 'group' ? chipGroup.value : '';
+  React.useEffect(() => {
+    if (!directory || !groupId || members.has(groupId)) return;
+    directory
+      .groupMembers(groupId)
+      .then((ids) => setMembers((m) => new Map(m).set(groupId, ids)))
+      .catch(() => setMembers((m) => new Map(m).set(groupId, 'error')));
+  }, [directory, groupId, members]);
+  const groupState = groupId ? members.get(groupId) : undefined;
+
   const byNumber = React.useMemo(() => {
     const m = new Map<string, IContact>();
     contacts.forEach((c) => c.phones.forEach((p) => m.set(normalizeNumber(p), c)));
@@ -201,13 +225,17 @@ const Vermittlung: React.FC<IVermittlungProps> = (props) => {
           c.jobTitle.toLowerCase().includes(q) ||
           (digits.length >= 3 && c.phones.some((p) => p.replace(/\D/g, '').includes(digits)))
       );
-    } else if (activeChip === 'fav') {
+    } else if (chipKey === 'fav') {
       list = list.filter((c) => favorites.has(c.id));
-    } else if (activeChip !== 'all') {
-      list = list.filter((c) => c.department === activeChip);
+    } else if (chipGroup?.kind === 'department') {
+      const d = chipGroup.value.toLowerCase();
+      list = list.filter((c) => c.department.toLowerCase() === d);
+    } else if (chipGroup?.kind === 'group') {
+      const ids = groupState instanceof Set ? groupState : new Set<string>();
+      list = list.filter((c) => ids.has(c.id));
     }
     return list.slice(0, 150);
-  }, [contacts, search, activeChip, favorites]);
+  }, [contacts, search, chipKey, chipGroup, groupState, favorites]);
 
   // Präsenz der angezeigten Kontakte alle 30 Sekunden
   const shownIds = shown.map((c) => c.id).join(',');
@@ -416,7 +444,7 @@ const Vermittlung: React.FC<IVermittlungProps> = (props) => {
       )}
 
       {tab === 'einstellungen' && bot && state?.me.admin && (
-        <Einstellungen bot={bot} contacts={contacts} onSaved={() => undefined} />
+        <Einstellungen bot={bot} contacts={contacts} directory={directory} onSaved={() => undefined} />
       )}
 
       <main className={styles.grid} hidden={tab === 'einstellungen'}>
@@ -678,12 +706,12 @@ const Vermittlung: React.FC<IVermittlungProps> = (props) => {
             <input ref={searchRef} value={search} placeholder={t('searchPlaceholder')} onChange={(e) => setSearch(e.target.value)} />
           </label>
           <div className={styles.chips}>
-            {[['fav', t('favorites')], ['all', t('all')], ...departments.map((d) => [d, d])].map(([key, label]) => (
+            {[['fav', t('favorites')], ['all', t('all')], ...groupChips.map((g) => [g.key, g.label])].map(([key, label]) => (
               <button
                 key={key}
                 type="button"
-                className={activeChip === key ? styles.chipOn : styles.chip}
-                aria-pressed={activeChip === key}
+                className={chipKey === key ? styles.chipOn : styles.chip}
+                aria-pressed={chipKey === key}
                 onClick={() => setChip(key)}
               >
                 {label}
@@ -693,7 +721,15 @@ const Vermittlung: React.FC<IVermittlungProps> = (props) => {
           <div className={styles.contacts}>
             {shown.length === 0 && (
               <p className={styles.empty}>
-                {activeChip === 'fav' && !search ? t('noFavorites') : t('noResults')}
+                {search
+                  ? t('noResults')
+                  : chipKey === 'fav'
+                    ? t('noFavorites')
+                    : groupId && groupState === undefined
+                      ? t('groupLoading')
+                      : groupState === 'error'
+                        ? t('groupLoadFailed')
+                        : t('noResults')}
               </p>
             )}
             {shown.map((c) => {

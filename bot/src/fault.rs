@@ -83,6 +83,14 @@ impl Fault {
                 a(0)
             ),
             "callback.gone" => "Eintrag nicht mehr vorhanden".into(),
+            "settings.contact_groups_max" => "Höchstens zwanzig Kontaktgruppen".into(),
+            "settings.contact_group" => format!(
+                "Kontaktgruppe «{}»: Name 1 bis 40 Zeichen, Abteilung angeben bzw. Gruppe als Objekt-ID (GUID)",
+                a(0)
+            ),
+            "settings.contact_group_dup" => {
+                format!("Kontaktgruppe «{}» kommt doppelt vor", a(0))
+            }
             "settings.overflow_target" => format!("Überlauf: «{}» ist kein gültiges Ziel", a(0)),
             "settings.closed_target" => format!(
                 "Ausserhalb der Öffnungszeiten: «{}» ist kein gültiges Ziel",

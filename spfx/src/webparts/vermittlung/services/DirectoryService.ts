@@ -23,6 +23,13 @@ export interface IBusy {
   status: string;
 }
 
+/** Gruppe aus der Suche in den Einstellungen */
+export interface IGroupHit {
+  id: string;
+  name: string;
+  mail: string;
+}
+
 interface IGraphUser {
   id: string;
   displayName?: string;
@@ -71,6 +78,44 @@ export class DirectoryService {
       pages++;
     }
     return result.sort((a, b) => a.name.localeCompare(b.name, 'de-CH'));
+  }
+
+  /** Gruppen nach Namen suchen (Microsoft 365-Gruppen, Teams, Sicherheitsgruppen) */
+  public async searchGroups(query: string): Promise<IGroupHit[]> {
+    const q = query.replace(/["\\]/g, '').trim();
+    if (q.length < 2) return [];
+    const res: { value: { id: string; displayName?: string; mail?: string }[] } = await this.graph
+      .api('/groups')
+      .header('ConsistencyLevel', 'eventual')
+      .query({ $search: `"displayName:${q}"`, $select: 'id,displayName,mail', $top: '15', $count: 'true' })
+      .get();
+    return res.value.map((g) => ({ id: g.id, name: g.displayName || g.id, mail: g.mail || '' }));
+  }
+
+  /** Anzeigename einer Gruppe (für die Einstellungen) */
+  public async groupName(groupId: string): Promise<string> {
+    const g: { displayName?: string } = await this.graph
+      .api(`/groups/${encodeURIComponent(groupId)}`)
+      .select('displayName')
+      .get();
+    return g.displayName || groupId;
+  }
+
+  /** Objekt-IDs aller Benutzer einer Gruppe, auch aus verschachtelten Gruppen */
+  public async groupMembers(groupId: string): Promise<Set<string>> {
+    const ids = new Set<string>();
+    let url: string | undefined = `/groups/${encodeURIComponent(groupId)}/transitiveMembers/microsoft.graph.user?$select=id&$top=999&$count=true`;
+    let pages = 0;
+    while (url && pages < 20) {
+      const res: { value: { id: string }[]; '@odata.nextLink'?: string } = await this.graph
+        .api(url)
+        .header('ConsistencyLevel', 'eventual')
+        .get();
+      res.value.forEach((u) => ids.add(u.id));
+      url = res['@odata.nextLink'];
+      pages++;
+    }
+    return ids;
   }
 
   public async presence(ids: string[]): Promise<Map<string, IPresence>> {

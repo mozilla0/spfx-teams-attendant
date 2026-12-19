@@ -25,6 +25,8 @@ use crate::hours::Hours;
 pub const LANGUAGES: [&str; 4] = ["de", "fr", "it", "en"];
 /// Höchstzahl Warteschlangen
 pub const MAX_QUEUES: usize = 20;
+/// Höchstzahl Kontaktgruppen in der Konsole
+pub const MAX_CONTACT_GROUPS: usize = 20;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Holiday {
@@ -70,11 +72,45 @@ pub struct QueueSettings {
     pub voicemail: bool,
 }
 
+/// Chip in der Kontaktliste der Konsole: eine Abteilung oder eine Entra-Gruppe
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct ContactGroup {
+    /// department oder group
+    pub kind: String,
+    /// Abteilung (wie im Feld «Abteilung») oder Objekt-ID der Gruppe
+    pub value: String,
+    /// Beschriftung des Chips
+    pub label: String,
+}
+
+impl ContactGroup {
+    fn check(mut self) -> Result<Self, Fault> {
+        self.value = self.value.trim().to_string();
+        self.label = self.label.trim().to_string();
+        let label_ok = !self.label.is_empty() && self.label.chars().count() <= 40;
+        let value_ok = match self.kind.as_str() {
+            "department" => !self.value.is_empty() && self.value.chars().count() <= 120,
+            "group" => {
+                self.value = self.value.to_lowercase();
+                crate::entra::is_guid(&self.value)
+            }
+            _ => false,
+        };
+        if !label_ok || !value_ok {
+            return Err(Fault::with("settings.contact_group", &[&self.label]));
+        }
+        Ok(self)
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Settings {
     pub queues: Vec<QueueSettings>,
     /// klavier, arpeggio oder eigene
     pub hold_music: String,
+    /// Chips der Kontaktliste; leer heisst: die grössten Abteilungen automatisch
+    #[serde(default)]
+    pub contact_groups: Vec<ContactGroup>,
 }
 
 /// Früheres Format (eine Warteschlange), wird beim Laden übernommen
@@ -265,6 +301,7 @@ impl Settings {
                 voicemail: false,
             }],
             hold_music: cfg.hold_music.trim_start_matches("wartemusik-").to_string(),
+            contact_groups: Vec::new(),
         }
     }
 
@@ -289,6 +326,7 @@ impl Settings {
                 voicemail: false,
             }],
             hold_music: l.hold_music,
+            contact_groups: Vec::new(),
         })
     }
 
@@ -317,8 +355,21 @@ impl Settings {
             other => return Err(Fault::with("settings.hold_music", &[&other])),
         }
         .to_string();
+        if self.contact_groups.len() > MAX_CONTACT_GROUPS {
+            return Err(Fault::new("settings.contact_groups_max"));
+        }
+        let mut contact_groups = Vec::new();
+        let mut seen = BTreeSet::new();
+        for g in self.contact_groups.clone() {
+            let g = g.check()?;
+            if !seen.insert((g.kind.clone(), g.value.to_lowercase())) {
+                return Err(Fault::with("settings.contact_group_dup", &[&g.label]));
+            }
+            contact_groups.push(g);
+        }
         let mut settings = self;
         settings.queues = queues.iter().map(|q| q.s.clone()).collect();
+        settings.contact_groups = contact_groups;
         Ok(Active {
             settings,
             queues,
@@ -424,7 +475,54 @@ mod tests {
         Settings {
             queues: vec![queue("zentrale", "")],
             hold_music: "klavier".into(),
+            contact_groups: Vec::new(),
         }
+    }
+
+    fn group(kind: &str, value: &str, label: &str) -> ContactGroup {
+        ContactGroup {
+            kind: kind.into(),
+            value: value.into(),
+            label: label.into(),
+        }
+    }
+
+    #[test]
+    fn checks_contact_groups() {
+        let mut s = base();
+        s.contact_groups = vec![
+            group("department", " Support ", "Support"),
+            group("group", "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE", "Empfang"),
+        ];
+        let a = s.clone().activate().unwrap();
+        assert_eq!(a.settings.contact_groups[0].value, "Support");
+        assert_eq!(a.settings.contact_groups[1].value, RA);
+
+        let mut bad = s.clone();
+        bad.contact_groups
+            .push(group("group", "kein-guid", "Technik"));
+        assert_eq!(bad.activate().unwrap_err().code, "settings.contact_group");
+
+        let mut bad = s.clone();
+        bad.contact_groups.push(group("team", "x", "x"));
+        assert_eq!(bad.activate().unwrap_err().code, "settings.contact_group");
+
+        let mut bad = s.clone();
+        bad.contact_groups
+            .push(group("department", "support", "Nochmals"));
+        assert_eq!(
+            bad.activate().unwrap_err().code,
+            "settings.contact_group_dup"
+        );
+
+        let mut bad = s;
+        bad.contact_groups = (0..21)
+            .map(|i| group("department", &format!("A{i}"), "A"))
+            .collect();
+        assert_eq!(
+            bad.activate().unwrap_err().code,
+            "settings.contact_groups_max"
+        );
     }
 
     const RA: &str = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";

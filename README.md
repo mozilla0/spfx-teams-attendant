@@ -37,7 +37,7 @@ Anrufer ──► Nummer am Ressourcenkonto ──► Bot (dieses Repo, bot/)
 - **Direkt weiterleiten** aus der Warteschlange an einen Kontakt (Teams) oder eine Telefonnummer, **Beenden**.
 - **Überlauf** nach einstellbarer Wartezeit an einen Benutzer oder eine Nummer.
 - **Öffnungszeiten:** ausserhalb Ansage, danach Weiterleitung (z. B. Voicemail-Nummer) oder Auflegen.
-- **Kontakte:** Suche, Favoriten, Filter nach Abteilung, Präsenz aus Teams, belegte Zeiten von heute.
+- **Kontakte:** Suche, Favoriten, Präsenz aus Teams, belegte Zeiten von heute. Filter-Chips nach Abteilung oder Entra-Gruppe bzw. Team, festgelegt unter Einstellungen › Kontaktgruppen (ohne Eintrag: die fünf grössten Abteilungen).
 - **Mehrere Warteschlangen:** pro Ressourcenkonto (Nummer) eine eigene Warteschlange mit Sprachen, Öffnungszeiten, Feiertagen, Überlauf und Verhalten ausserhalb der Öffnungszeiten, z. B. eine pro Filiale. Die Konsole zeigt alle zusammen oder gefiltert.
 - **Sprachmenü:** Hat eine Warteschlange mehrere Sprachen, wählt der Anrufer mit einer Taste («Für Deutsch drücken Sie die Eins …»). Ohne Taste gilt nach 20 Sekunden die erste Sprache.
 - **Combox:** Ausserhalb der Öffnungszeiten kann der Anrufer eine Nachricht hinterlassen (bis 2 Minuten, Ende mit # oder Stille).
@@ -142,7 +142,7 @@ Die Tenant-Eigenschaften (`-AppCatalogUrl`, `-BotUrl`, `-PnPClientId`) setzt das
 ### 5. Konsole
 
 1. `spfx-teams-attendant.sppkg` (aus den GitHub Actions oder `cd spfx && npm run build`) im App-Katalog hochladen und tenantweit bereitstellen.
-2. SharePoint Admin Center → Erweitert → API-Zugriff: die Anforderungen für Microsoft Graph (`User.Read.All`, `Presence.Read.All`, `Calendars.ReadBasic`) und «Vermittlung / access» genehmigen.
+2. SharePoint Admin Center → Erweitert → API-Zugriff: die Anforderungen für Microsoft Graph (`User.Read.All`, `Presence.Read.All`, `Calendars.ReadBasic`, `GroupMember.Read.All`) und «Vermittlung / access» genehmigen.
 3. `teams/TeamsSPFxApp.zip` im Teams Admin Center hochladen und den Vermittlern per Setup-Richtlinie anheften.
 
 Als Web Part auf einer SharePoint-Seite können Bot-Adresse und API auch in den Web-Part-Einstellungen stehen. Diese Einträge haben Vorrang vor den Tenant-Eigenschaften.
