@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { Version } from '@microsoft/sp-core-library';
-import { type IPropertyPaneConfiguration, PropertyPaneTextField } from '@microsoft/sp-property-pane';
+import { type IPropertyPaneConfiguration, PropertyPaneTextField, PropertyPaneToggle } from '@microsoft/sp-property-pane';
 import { BaseClientSideWebPart } from '@microsoft/sp-webpart-base';
 import { SPHttpClient } from '@microsoft/sp-http';
 
@@ -16,6 +16,8 @@ export interface IVermittlungWebPartProps {
   botUrl: string;
   /** API der App-Registrierung, z. B. api://<Anwendungs-ID> */
   apiResource: string;
+  /** angemeldeten Benutzer oben rechts zeigen (nur SharePoint; fehlt der Wert, gilt ja) */
+  showMe?: boolean;
 }
 
 export default class VermittlungWebPart extends BaseClientSideWebPart<IVermittlungWebPartProps> {
@@ -89,6 +91,8 @@ export default class VermittlungWebPart extends BaseClientSideWebPart<IVermittlu
           problem,
           storageKey: `vermittlung-favoriten-${this.context.pageContext.user.loginName}`,
           version: this.manifest.version,
+          // in Teams zeigt Teams selbst das Konto an, dort entfällt das Kürzel
+          showMe: !this.context.sdks.microsoftTeams && this.properties.showMe !== false,
           openLink: (url: string) => this.openLink(url)
         });
         this._root?.render(element);
@@ -129,6 +133,12 @@ export default class VermittlungWebPart extends BaseClientSideWebPart<IVermittlu
               groupFields: [
                 PropertyPaneTextField('botUrl', { label: strings.BotUrlLabel, placeholder: 'https://vermittlung.example.ch' }),
                 PropertyPaneTextField('apiResource', { label: strings.ApiResourceLabel, placeholder: 'api://00000000-0000-0000-0000-000000000000' })
+              ]
+            },
+            {
+              groupName: strings.DisplayGroupName,
+              groupFields: [
+                PropertyPaneToggle('showMe', { label: strings.ShowMeLabel, checked: this.properties.showMe !== false, onText: strings.On, offText: strings.Off })
               ]
             }
           ]

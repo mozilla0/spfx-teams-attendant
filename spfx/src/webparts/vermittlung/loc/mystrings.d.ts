@@ -3,6 +3,10 @@ declare interface IVermittlungWebPartStrings {
   BasicGroupName: string;
   BotUrlLabel: string;
   ApiResourceLabel: string;
+  DisplayGroupName: string;
+  ShowMeLabel: string;
+  On: string;
+  Off: string;
 }
 
 declare module 'VermittlungWebPartStrings' {

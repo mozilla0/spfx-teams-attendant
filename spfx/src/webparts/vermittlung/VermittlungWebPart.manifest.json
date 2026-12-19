@@ -25,7 +25,8 @@
     "officeFabricIconFontName": "Headset",
     "properties": {
       "botUrl": "",
-      "apiResource": ""
+      "apiResource": "",
+      "showMe": true
     }
   }]
 }

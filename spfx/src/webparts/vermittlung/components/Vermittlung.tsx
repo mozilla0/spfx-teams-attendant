@@ -20,6 +20,8 @@ export interface IVermittlungProps {
   /** Schlüssel für die Favoriten im Browser */
   storageKey: string;
   version: string;
+  /** angemeldeten Benutzer oben rechts zeigen */
+  showMe?: boolean;
   /** Link öffnen (in Teams über Teams, sonst neues Fenster) */
   openLink?: (url: string) => void;
 }
@@ -398,9 +400,11 @@ const Vermittlung: React.FC<IVermittlungProps> = (props) => {
             <div>
               {t('kpiAnswered')} <strong>{state.stats.answered}</strong>
             </div>
-            <div className={styles.me} title={state.me.upn}>
-              {initials(state.me.name)}
-            </div>
+            {props.showMe && (
+              <div className={styles.me} title={state.me.upn}>
+                {initials(state.me.name)}
+              </div>
+            )}
           </div>
         )}
       </header>

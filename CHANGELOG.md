@@ -2,6 +2,12 @@
 
 Alle nennenswerten Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.6.1] – 2026-12-19
+
+### Geändert
+
+- In Teams entfällt das Kürzel des angemeldeten Benutzers oben rechts, Teams zeigt das Konto bereits an. Im SharePoint-Web-Part lässt es sich in den Eigenschaften unter «Anzeige» ausschalten.
+
 ## [0.6.0] – 2026-12-19
 
 ### Neu
