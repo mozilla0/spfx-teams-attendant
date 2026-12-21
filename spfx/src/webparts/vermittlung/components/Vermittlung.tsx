@@ -2,6 +2,7 @@ import * as React from 'react';
 import styles from './Vermittlung.module.scss';
 import type { BotService, ICall, ICallback, IContactGroup, IState } from '../services/BotService';
 import { RELEASES } from '../changelog.generated';
+import { Chime } from '../services/Chime';
 import Einstellungen from './Einstellungen';
 import { getLanguage, locale, t, tryT } from '../i18n';
 import {
@@ -128,6 +129,70 @@ const Vermittlung: React.FC<IVermittlungProps> = (props) => {
   const [tab, setTab] = React.useState<'konsole' | 'einstellungen'>('konsole');
   const [queueFilter, setQueueFilter] = React.useState('');
   const [voicemail, setVoicemail] = React.useState<{ id: string; url: string } | undefined>();
+
+  // Hinweiston bei neuen Anrufen (Einstellung pro Benutzer im Browser)
+  const soundKey = `${props.storageKey}:ton`;
+  const [soundOn, setSoundOn] = React.useState<boolean>(() => {
+    try {
+      return localStorage.getItem(soundKey) !== 'aus';
+    } catch {
+      return true;
+    }
+  });
+  const chime = React.useRef(new Chime());
+  const [soundReady, setSoundReady] = React.useState(false);
+  React.useEffect(() => {
+    // Browser erlauben Ton erst nach einer Bedienung der Seite
+    const unlock = (): void => {
+      chime.current
+        .unlock()
+        .then((ok) => {
+          if (!ok) return;
+          setSoundReady(true);
+          document.removeEventListener('pointerdown', unlock);
+          document.removeEventListener('keydown', unlock);
+        })
+        .catch(() => undefined);
+    };
+    unlock();
+    document.addEventListener('pointerdown', unlock);
+    document.addEventListener('keydown', unlock);
+    return () => {
+      document.removeEventListener('pointerdown', unlock);
+      document.removeEventListener('keydown', unlock);
+    };
+  }, []);
+  const toggleSound = (): void => {
+    const next = !soundOn;
+    setSoundOn(next);
+    try {
+      localStorage.setItem(soundKey, next ? 'an' : 'aus');
+    } catch {
+      // ohne Speicher gilt die Wahl nur bis zum Neuladen
+    }
+    if (next) chime.current.play();
+  };
+
+  // Neue wartende Anrufe erkennen; beim ersten Laden kein Ton
+  const seenCalls = React.useRef<Set<string> | undefined>();
+  const lastRing = React.useRef(0);
+  const waitingIds = (state?.calls || [])
+    .filter((c) => c.phase === 'waiting' && (!queueFilter || c.queue === queueFilter))
+    .map((c) => c.id);
+  const waitingKey = waitingIds.join(',');
+  React.useEffect(() => {
+    if (!state) return;
+    const ids = waitingKey ? waitingKey.split(',') : [];
+    const before = seenCalls.current;
+    seenCalls.current = new Set(ids);
+    if (!before || !soundOn) return;
+    const now = Date.now();
+    const fresh = ids.some((id) => !before.has(id));
+    // neuer Anruf: sofort; wartet weiterhin jemand: alle 30 Sekunden erinnern
+    if (fresh || (ids.length > 0 && now - lastRing.current >= 30000)) {
+      if (chime.current.play()) lastRing.current = now;
+    }
+  }, [state, waitingKey, soundOn]);
 
   React.useEffect(
     () => () => {
@@ -426,8 +491,27 @@ const Vermittlung: React.FC<IVermittlungProps> = (props) => {
               {t('kpiLongest')} <strong>{duration(state.longest_wait)}</strong>
             </div>
             <div>
-              {t('kpiAnswered')} <strong>{state.stats.answered}</strong>
+              {t('kpiAnswered')} <strong>{state.stats.answered ?? 0}</strong>
             </div>
+            <button
+              type="button"
+              className={soundOn ? styles.soundOn : styles.soundOff}
+              aria-pressed={soundOn}
+              title={soundOn ? (soundReady ? t('soundOnTitle') : t('soundBlocked')) : t('soundOffTitle')}
+              onClick={toggleSound}
+            >
+              <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+                <path
+                  fill="currentColor"
+                  d={
+                    soundOn
+                      ? 'M12 22a2.5 2.5 0 0 0 2.45-2h-4.9A2.5 2.5 0 0 0 12 22Zm7-6V11a7 7 0 0 0-5.5-6.84V3.5a1.5 1.5 0 0 0-3 0v.66A7 7 0 0 0 5 11v5l-2 2v1h18v-1l-2-2Z'
+                      : 'M12 22a2.5 2.5 0 0 0 2.45-2h-4.9A2.5 2.5 0 0 0 12 22Zm7-6V11a7 7 0 0 0-5.5-6.84V3.5a1.5 1.5 0 0 0-3 0v.66a6.9 6.9 0 0 0-2.36 1L19 16.04V16ZM3.7 2.3 2.3 3.7 5.4 6.8A6.9 6.9 0 0 0 5 11v5l-2 2v1h14.2l3.1 3.1 1.4-1.4L3.7 2.3Z'
+                  }
+                />
+              </svg>
+              <span>{soundOn ? (soundReady ? t('soundOn') : t('soundClick')) : t('soundOff')}</span>
+            </button>
             {props.showMe && (
               <div className={styles.me} title={state.me.upn}>
                 {initials(state.me.name)}
@@ -667,27 +751,27 @@ const Vermittlung: React.FC<IVermittlungProps> = (props) => {
               <h2>{t('today')}</h2>
               <div className={styles.stats}>
                 <div>
-                  <strong>{state.stats.answered}</strong>
+                  <strong>{state.stats.answered ?? 0}</strong>
                   <span>{t('statAnswered')}</span>
                 </div>
                 <div>
-                  <strong>{state.stats.transferred}</strong>
+                  <strong>{state.stats.transferred ?? 0}</strong>
                   <span>{t('statTransferred')}</span>
                 </div>
                 <div>
-                  <strong>{state.stats.overflow}</strong>
+                  <strong>{state.stats.overflow ?? 0}</strong>
                   <span>{t('statOverflow')}</span>
                 </div>
                 <div>
-                  <strong>{state.stats.abandoned}</strong>
+                  <strong>{state.stats.abandoned ?? 0}</strong>
                   <span>{t('statAbandoned')}</span>
                 </div>
                 <div>
-                  <strong>{state.stats.closed}</strong>
+                  <strong>{state.stats.closed ?? 0}</strong>
                   <span>{t('statClosed')}</span>
                 </div>
                 <div>
-                  <strong>{state.stats.voicemail}</strong>
+                  <strong>{state.stats.voicemail ?? 0}</strong>
                   <span>{t('statVoicemail')}</span>
                 </div>
               </div>

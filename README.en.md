@@ -42,6 +42,7 @@ Caller ──► number on the resource account ──► bot (this repo, bot/)
 - **Language menu:** if a queue has several languages, the caller chooses with a key ("Pour le français, appuyez sur le 1 …"). Without a key the first language applies after 20 seconds.
 - **Voicemail:** outside opening hours the caller can leave a message (up to 2 minutes, end with # or silence).
 - **Callback list:** callers who hung up in the queue and voicemail messages. Listen, call back in Teams with one click, mark as done. If the caller is connected later, the entry is closed automatically. Entries and messages are deleted after 30 days.
+- **Alert sound:** for new calls and every 30 seconds while someone is waiting; can be switched on and off in the console header.
 - **Daily figures:** picked up, transferred, overflow, abandoned, closed, messages.
 - **Settings in the console** (role `Vermittlung.Admin` only): queue name, opening hours per weekday, holidays, overflow and target outside opening hours (contact or number), hold music, upload and play your own announcements (WAV, MP3, M4A, OGG, FLAC – the bot converts them).
 

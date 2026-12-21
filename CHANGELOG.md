@@ -2,6 +2,16 @@
 
 Alle nennenswerten Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.8.0] – 2026-12-21
+
+### Neu
+
+- Hinweiston bei neuen Anrufen in der Konsole, mit Erinnerung alle 30 Sekunden, solange ein Anruf wartet. Schalter «Ton an/aus» im Kopf, gespeichert pro Benutzer im Browser. Der Ton wird im Browser erzeugt (keine Datei, keine externe Quelle); Browser geben Ton erst nach einem Klick in die Konsole frei.
+
+### Behoben
+
+- Tageszahlen zeigen 0 statt einer leeren Stelle, wenn der Bot eine Zahl (z. B. «Nachrichten» bei einem älteren Bot) nicht liefert.
+
 ## [0.7.0] – 2026-12-19
 
 ### Neu

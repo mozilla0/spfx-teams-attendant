@@ -989,3 +989,28 @@
     cursor: default;
   }
 }
+
+// Hinweiston an/aus im Kopf
+.soundOn,
+.soundOff {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line2);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+
+  &:hover { border-color: var(--gold); }
+}
+
+.soundOn svg { color: var(--gold); }
+
+.soundOff {
+  color: var(--sub);
+}

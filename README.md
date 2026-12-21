@@ -42,6 +42,7 @@ Anrufer ──► Nummer am Ressourcenkonto ──► Bot (dieses Repo, bot/)
 - **Sprachmenü:** Hat eine Warteschlange mehrere Sprachen, wählt der Anrufer mit einer Taste («Für Deutsch drücken Sie die Eins …»). Ohne Taste gilt nach 20 Sekunden die erste Sprache.
 - **Combox:** Ausserhalb der Öffnungszeiten kann der Anrufer eine Nachricht hinterlassen (bis 2 Minuten, Ende mit # oder Stille).
 - **Rückrufliste:** Anrufer, die in der Warteschlange aufgelegt haben, und Nachrichten der Combox. Anhören, mit einem Klick in Teams zurückrufen, als erledigt markieren. Wird der Anrufer später verbunden, erledigt sich der Eintrag selbst. Einträge und Nachrichten werden nach 30 Tagen gelöscht.
+- **Hinweiston:** bei neuen Anrufen und alle 30 Sekunden, solange jemand wartet; im Kopf der Konsole ein- und ausschaltbar.
 - **Tageszahlen:** übernommen, weitergeleitet, Überlauf, aufgelegt, geschlossen, Nachrichten.
 - **Einstellungen in der Konsole** (nur Rolle `Vermittlung.Admin`): Name der Warteschlange, Öffnungszeiten pro Wochentag, Feiertage, Überlauf und Ziel ausserhalb der Öffnungszeiten (Kontakt oder Nummer), Wartemusik, eigene Ansagen hochladen und anhören (WAV, MP3, M4A, OGG, FLAC – der Bot wandelt sie um).
 
