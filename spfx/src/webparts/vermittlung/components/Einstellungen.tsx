@@ -147,6 +147,11 @@ const Einstellungen: React.FC<IEinstellungenProps> = ({ bot, contacts, directory
     bot
       .settings()
       .then((d) => {
+        // ein Bot vor 0.6 liefert Einstellungen ohne Warteschlangen
+        if (!d?.settings || !Array.isArray(d.settings.queues) || d.settings.queues.length === 0) {
+          setMessage({ ok: false, text: t('settingsOldBot') });
+          return;
+        }
         setData(d);
         setS(d.settings);
         setPrompts(d.prompts);

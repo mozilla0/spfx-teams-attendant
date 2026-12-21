@@ -4,6 +4,7 @@ import type { BotService, ICall, ICallback, IContactGroup, IState } from '../ser
 import { RELEASES } from '../changelog.generated';
 import { Chime } from '../services/Chime';
 import Einstellungen from './Einstellungen';
+import Fehlergrenze from './Fehlergrenze';
 import { getLanguage, locale, t, tryT } from '../i18n';
 import {
   type Availability,
@@ -95,6 +96,15 @@ function clock(d: Date): string {
 function prettyNumber(n: string): string {
   const m = /^\+41(\d{2})(\d{3})(\d{2})(\d{2})$/.exec(n);
   return m ? `+41 ${m[1]} ${m[2]} ${m[3]} ${m[4]}` : n || t('hiddenNumber');
+}
+
+/** Bot älter als die Konsole (Haupt- oder Nebenversion)? */
+function botOutdated(bot: string | undefined, consoleVersion: string): boolean {
+  const parts = (v: string): number[] => v.split('.').slice(0, 2).map((x) => parseInt(x, 10) || 0);
+  if (!bot) return true;
+  const [bm, bn] = parts(bot);
+  const [cm, cn] = parts(consoleVersion);
+  return bm < cm || (bm === cm && bn < cn);
 }
 
 function initials(name: string): string {
@@ -527,8 +537,16 @@ const Vermittlung: React.FC<IVermittlungProps> = (props) => {
         </div>
       )}
 
+      {state && botOutdated(state.version, props.version) && (
+        <div className={styles.error} role="alert">
+          {t('botOutdated', state.version || '?', props.version)}
+        </div>
+      )}
+
       {tab === 'einstellungen' && bot && state?.me.admin && (
-        <Einstellungen bot={bot} contacts={contacts} directory={directory} onSaved={() => undefined} />
+        <Fehlergrenze>
+          <Einstellungen bot={bot} contacts={contacts} directory={directory} onSaved={() => undefined} />
+        </Fehlergrenze>
       )}
 
       <main className={styles.grid} hidden={tab === 'einstellungen'}>

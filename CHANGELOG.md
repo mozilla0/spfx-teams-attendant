@@ -2,6 +2,17 @@
 
 Alle nennenswerten Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.8.1] – 2026-12-21
+
+### Behoben
+
+- Tab «Einstellungen» blieb leer, wenn der Bot auf dem Server älter als 0.6 war (Einstellungen ohne Warteschlangen). Die Konsole meldet das jetzt und verlangt ein Update des Bots.
+- Fehler beim Anzeigen führen nicht mehr zu einer leeren Fläche, sondern zu einer Meldung mit «Nochmals versuchen».
+
+### Neu
+
+- Hinweis oben in der Konsole, wenn der Bot eine ältere Version als die Konsole hat.
+
 ## [0.8.0] – 2026-12-21
 
 ### Neu
