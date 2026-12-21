@@ -93,6 +93,8 @@ export default class VermittlungWebPart extends BaseClientSideWebPart<IVermittlu
           version: this.manifest.version,
           // in Teams zeigt Teams selbst das Konto an, dort entfällt das Kürzel
           showMe: !this.context.sdks.microsoftTeams && this.properties.showMe !== false,
+          // in Teams stehen Symbol und Name schon im Kopf von Teams
+          showBrand: !this.context.sdks.microsoftTeams,
           openLink: (url: string) => this.openLink(url)
         });
         this._root?.render(element);

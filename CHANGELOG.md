@@ -2,6 +2,12 @@
 
 Alle nennenswerten Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.8.3] – 2026-12-21
+
+### Behoben
+
+- In Teams erschienen Symbol und Name «Vermittlung» doppelt (Kopf von Teams und Kopf der Konsole). In Teams zeigt die Konsole nur noch die Tabs; im SharePoint-Web-Part bleibt der Kopf wie bisher.
+
 ## [0.8.2] – 2026-12-21
 
 ### Neu

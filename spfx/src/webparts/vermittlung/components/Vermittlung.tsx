@@ -24,6 +24,8 @@ export interface IVermittlungProps {
   version: string;
   /** angemeldeten Benutzer oben rechts zeigen */
   showMe?: boolean;
+  /** Symbol und Titel im Kopf zeigen (in Teams nicht, dort zeigt Teams beides) */
+  showBrand?: boolean;
   /** Link öffnen (in Teams über Teams, sonst neues Fenster) */
   openLink?: (url: string) => void;
 }
@@ -456,14 +458,16 @@ const Vermittlung: React.FC<IVermittlungProps> = (props) => {
     <div className={styles.app}>
       <header className={styles.header}>
         <div className={styles.brand}>
-          <span className={styles.logo} aria-hidden="true">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <path d="M4 13a8 8 0 0 1 16 0" />
-              <rect x="3" y="13" width="4" height="6" rx="1.5" />
-              <rect x="17" y="13" width="4" height="6" rx="1.5" />
-            </svg>
-          </span>
-          <h1 className={styles.title}>{t('title')}</h1>
+          {props.showBrand !== false && (
+            <span className={styles.logo} aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <path d="M4 13a8 8 0 0 1 16 0" />
+                <rect x="3" y="13" width="4" height="6" rx="1.5" />
+                <rect x="17" y="13" width="4" height="6" rx="1.5" />
+              </svg>
+            </span>
+          )}
+          <h1 className={props.showBrand !== false ? styles.title : styles.srOnly}>{t('title')}</h1>
           {state?.me.admin && (
             <div className={styles.tabs} role="tablist">
               <button
