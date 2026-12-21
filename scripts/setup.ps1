@@ -40,7 +40,7 @@ $ErrorActionPreference = 'Stop'
 $roleValue = 'Vermittlung.Operator'
 $adminRoleValue = 'Vermittlung.Admin'
 # Anrufe annehmen, weiterleiten und beenden (Anwendungsberechtigungen)
-$graphAppPermissions = @('Calls.Initiate.All', 'Calls.JoinGroupCall.All', 'Calls.AccessMedia.All')
+$graphAppPermissions = @('Calls.Initiate.All', 'Calls.JoinGroupCall.All', 'Calls.AccessMedia.All', 'GroupMember.Read.All', 'User.ReadBasic.All')
 
 function Write-Step($text) { Write-Host "`n== $text ==" -ForegroundColor Cyan }
 function Write-Ok($text) { Write-Host "  ✓ $text" -ForegroundColor Green }

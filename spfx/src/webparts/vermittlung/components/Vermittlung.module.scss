@@ -1,4 +1,5 @@
-// Dunkles Farbschema, wie die übrigen Teams-Apps des Projekts
+// Farbschema über CSS-Variablen; Vorgabe dunkel. Der Web Part setzt sie für das helle
+// Schema oder eigene Farben (Design in den Web-Part-Eigenschaften) direkt am Element.
 .app {
   --bg: #14181d;
   --side: #1a1f26;
@@ -14,12 +15,24 @@
   --good: #9bb7d4;
   --bad: #f08a6c;
   --free: #6ccb8b;
+  --onAccent: #14181d;
+  --onBad: #14181d;
+  --badBg: #2a1f1d;
+  --head: var(--side);
+  --headText: #ffffff;
+  --headSub: #a8b4c0;
+  --headLine: #2c3540;
+  --round: 1;
+  --scheme: dark;
+  --font: 'Segoe UI', system-ui, sans-serif;
+  --fontHead: var(--font);
 
   background: var(--bg);
   color: var(--text);
-  font-family: 'Segoe UI', system-ui, sans-serif;
+  color-scheme: var(--scheme);
+  font-family: var(--font);
   font-size: 14px;
-  border-radius: 14px;
+  border-radius: calc(14px * var(--round));
   min-height: 640px;
   display: flex;
   flex-direction: column;
@@ -30,6 +43,7 @@
 
   h2 {
     margin: 0;
+    font-family: var(--fontHead);
     font-size: 15px;
     font-weight: 600;
     color: var(--text);
@@ -59,8 +73,15 @@
   justify-content: space-between;
   gap: 12px 24px;
   padding: 12px 20px;
-  background: var(--side);
-  border-bottom: 1px solid var(--line);
+  background: var(--head);
+  border-bottom: 1px solid var(--headLine);
+  // im Kopf eigene Textfarben (z. B. heller Text auf dunklem Kopf im hellen Schema)
+  --text: var(--headText);
+  --soft: var(--headText);
+  --lead: var(--headSub);
+  --sub: var(--headSub);
+  --line: var(--headLine);
+  --line2: var(--headLine);
 }
 
 .brand {
@@ -72,9 +93,9 @@
 .logo {
   width: 34px;
   height: 34px;
-  border-radius: 9px;
+  border-radius: calc(9px * var(--round));
   background: var(--gold);
-  color: var(--bg);
+  color: var(--onAccent);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -82,6 +103,7 @@
 
 .title {
   margin: 0;
+  font-family: var(--fontHead);
   font-size: 18px;
   font-weight: 700;
   color: var(--text);
@@ -91,7 +113,7 @@
 .badgeClosed {
   font-size: 12px;
   padding: 4px 10px;
-  border-radius: 999px;
+  border-radius: calc(999px * var(--round));
   border: 1px solid var(--line2);
   color: var(--soft);
 }
@@ -130,10 +152,10 @@
 .error {
   margin: 12px 16px 0;
   padding: 10px 14px;
-  border-radius: 10px;
+  border-radius: calc(10px * var(--round));
   border: 1px solid var(--bad);
   color: var(--bad);
-  background: #2a1f1d;
+  background: var(--badBg);
 }
 
 .grid {
@@ -151,7 +173,7 @@
 .panel {
   background: var(--side);
   border: 1px solid var(--line);
-  border-radius: 14px;
+  border-radius: calc(14px * var(--round));
   padding: 16px;
   display: flex;
   flex-direction: column;
@@ -190,7 +212,7 @@
 .callActive {
   background: var(--card);
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: calc(12px * var(--round));
   padding: 10px 12px;
   display: flex;
   flex-wrap: wrap;
@@ -259,7 +281,7 @@
 
 .card,
 .cardMuted {
-  border-radius: 14px;
+  border-radius: calc(14px * var(--round));
   padding: 18px 22px;
   display: flex;
   flex-direction: column;
@@ -333,7 +355,7 @@
 .primarySmall,
 .secondary,
 .danger {
-  border-radius: 999px;
+  border-radius: calc(999px * var(--round));
   font-size: 13px;
   font-weight: 600;
   min-height: 44px;
@@ -344,7 +366,7 @@
 .primarySmall {
   border: 0;
   background: var(--gold);
-  color: var(--bg);
+  color: var(--onAccent);
 
   &:hover:not(:disabled) { background: var(--gold2); }
 }
@@ -368,7 +390,7 @@
 .danger {
   border: 0;
   background: var(--bad);
-  color: var(--bg);
+  color: var(--onBad);
 }
 
 .numberForm {
@@ -386,7 +408,7 @@
   input {
     flex: 1 1 200px;
     height: 44px;
-    border-radius: 10px;
+    border-radius: calc(10px * var(--round));
     border: 1px solid var(--line2);
     background: var(--bg);
     color: var(--text);
@@ -424,7 +446,7 @@
   height: 40px;
   padding: 0 12px;
   border: 1px solid var(--line2);
-  border-radius: 10px;
+  border-radius: calc(10px * var(--round));
   background: var(--bg);
   color: var(--sub);
 
@@ -458,7 +480,7 @@
 .chipOn {
   min-height: 30px;
   padding: 0 12px;
-  border-radius: 999px;
+  border-radius: calc(999px * var(--round));
   font-size: 12px;
 }
 
@@ -471,7 +493,7 @@
 .chipOn {
   border: 0;
   background: var(--gold);
-  color: var(--bg);
+  color: var(--onAccent);
   font-weight: 600;
 }
 
@@ -489,7 +511,7 @@
   align-items: center;
   gap: 6px;
   padding: 4px 6px;
-  border-radius: 10px;
+  border-radius: calc(10px * var(--round));
 }
 
 .contactActive { background: var(--card); }
@@ -603,7 +625,7 @@
 .timeline {
   position: relative;
   height: 26px;
-  border-radius: 8px;
+  border-radius: calc(8px * var(--round));
   background: var(--bg);
   overflow: hidden;
 }
@@ -657,7 +679,7 @@
   position: fixed;
   inset: 0;
   z-index: 1000;
-  background: rgba(10, 12, 15, .7);
+  background: rgba(10, 12, 15, .55);
   display: flex;
   align-items: flex-start;
   justify-content: center;
@@ -670,7 +692,7 @@
   max-width: 720px;
   background: var(--side);
   border: 1px solid var(--line2);
-  border-radius: 14px;
+  border-radius: calc(14px * var(--round));
   padding: 22px 24px;
   color: var(--text);
   font-family: 'Segoe UI', system-ui, sans-serif;
@@ -717,7 +739,7 @@
 .tabOn {
   min-height: 36px;
   padding: 0 16px;
-  border-radius: 999px;
+  border-radius: calc(999px * var(--round));
   border: 0;
   font-size: 13px;
 }
@@ -739,14 +761,14 @@
   input,
   select {
     min-height: 40px;
-    border-radius: 10px;
+    border-radius: calc(10px * var(--round));
     border: 1px solid var(--line2);
     background: var(--bg);
     color: var(--text);
     padding: 0 10px;
     font-size: 14px;
     font-family: inherit;
-    color-scheme: dark;
+    color-scheme: var(--scheme);
   }
 }
 
@@ -844,7 +866,7 @@
   gap: 12px;
   padding: 12px 14px;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: calc(12px * var(--round));
   background: var(--side);
 }
 
@@ -866,7 +888,7 @@
   align-items: center;
   min-height: 44px;
   padding: 0 18px;
-  border-radius: 999px;
+  border-radius: calc(999px * var(--round));
   border: 1px solid var(--line2);
   color: var(--text);
   font-size: 13px;
@@ -892,7 +914,7 @@
   gap: 12px;
   padding: 12px 16px;
   border: 1px solid var(--line2);
-  border-radius: 14px;
+  border-radius: calc(14px * var(--round));
   background: var(--card);
 }
 
@@ -911,7 +933,7 @@
   gap: 10px;
   padding: 10px 12px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: calc(10px * var(--round));
   background: var(--side);
 }
 
@@ -973,7 +995,7 @@
   text-align: left;
   padding: 8px 12px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: calc(10px * var(--round));
   background: transparent;
   color: inherit;
   font: inherit;
@@ -998,7 +1020,7 @@
   gap: 6px;
   min-height: 36px;
   padding: 0 12px;
-  border-radius: 999px;
+  border-radius: calc(999px * var(--round));
   border: 1px solid var(--line2);
   background: transparent;
   color: var(--text);
@@ -1013,4 +1035,101 @@
 
 .soundOff {
   color: var(--sub);
+}
+
+// Kopf: Sprache, Logo
+.langSelect {
+  min-height: 36px;
+  padding: 0 8px;
+  border-radius: calc(10px * var(--round));
+  border: 1px solid var(--line2);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+
+  option { color: #1a1a1a; }
+}
+
+.logoImg {
+  height: 34px;
+  width: auto;
+  max-width: 160px;
+  object-fit: contain;
+}
+
+.tabCount {
+  margin-left: 6px;
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: calc(999px * var(--round));
+  background: var(--gold);
+  color: var(--onAccent);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+// Statusleiste einer Warteschlange
+.status {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  margin: 16px 16px 0;
+  border: 1px solid var(--line);
+  border-radius: calc(14px * var(--round));
+  background: var(--card);
+  overflow: hidden;
+
+  > div {
+    padding: 12px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    border-right: 1px solid var(--line);
+  }
+
+  > div:last-child { border-right: 0; }
+
+  strong { font-family: var(--fontHead); font-size: 15px; color: var(--text); }
+  span { color: var(--sub); font-size: 12px; }
+}
+
+.statusOpen { color: var(--free) !important; }
+.statusClosed { color: var(--bad) !important; }
+
+// Weiterleiten: Schnellziele und andere Warteschlange
+.quick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.quick select {
+  min-height: 44px;
+  border-radius: calc(10px * var(--round));
+  border: 1px solid var(--line2);
+  background: var(--bg);
+  color: var(--text);
+  padding: 0 10px;
+  font: inherit;
+}
+
+.quickLabel {
+  width: 100%;
+  font-size: 12px;
+  color: var(--sub);
+}
+
+.callbacksPage {
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 980px;
+}
+
+.groupPills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }

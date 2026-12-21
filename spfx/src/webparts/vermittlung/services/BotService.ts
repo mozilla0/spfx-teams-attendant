@@ -9,6 +9,8 @@ export interface ICall {
   number: string;
   name?: string;
   arrived: number;
+  /** Anrufe derselben Nummer in den letzten 30 Tagen (vor diesem) */
+  known?: number;
   phase: Phase;
   /** Kennung der Warteschlange */
   queue: string;
@@ -46,6 +48,22 @@ export interface IQueue {
   waiting: number;
   overflow_seconds?: number;
   overflow_label?: string;
+  /** nächster Wechsel offen/geschlossen (Unix-Sekunden) */
+  next_change?: number;
+  /** Nummer zur Anzeige */
+  number?: string;
+  /** Entra-Gruppen, die die Warteschlange bedienen */
+  groups?: string[];
+  /** Schnellziele beim Weiterleiten */
+  quick?: ITargetSetting[];
+  /** Tageszahlen dieser Warteschlange */
+  stats?: IStats;
+}
+
+/** Warteschlange als Ziel zum Weiterleiten */
+export interface IQueueTarget {
+  id: string;
+  name: string;
 }
 
 /** Eintrag der Rückrufliste */
@@ -70,6 +88,10 @@ export interface IContactGroup {
 
 export interface IState {
   queues: IQueue[];
+  /** alle Warteschlangen (Kennung, Name) als Ziel */
+  queue_targets?: IQueueTarget[];
+  /** sieht alle Warteschlangen */
+  all_queues?: boolean;
   now: number;
   calls: ICall[];
   waiting: number;
@@ -107,12 +129,20 @@ export interface IQueueSettings {
   overflow?: ITargetSetting;
   closed?: ITargetSetting;
   voicemail: boolean;
+  /** Nummer zur Anzeige */
+  number?: string;
+  /** Entra-Gruppen (Objekt-IDs); leer = alle Vermittler */
+  groups?: string[];
+  /** Schnellziele (Benutzer, Nummer oder queue:<kennung>) */
+  quick?: ITargetSetting[];
 }
 
 export interface ISettings {
   queues: IQueueSettings[];
   hold_music: string;
   contact_groups?: IContactGroup[];
+  /** Entra-Gruppen, die alle Warteschlangen sehen */
+  supervisor_groups?: string[];
 }
 
 /** Ressourcenkonto, das schon angerufen wurde */
@@ -184,6 +214,11 @@ export class BotService {
 
   public hangup(id: string): Promise<void> {
     return this.post(`/api/calls/${encodeURIComponent(id)}/hangup`);
+  }
+
+  /** Wartenden Anrufer in die Combox schicken */
+  public voicemail(id: string): Promise<void> {
+    return this.post(`/api/calls/${encodeURIComponent(id)}/voicemail`);
   }
 
   // ---------- Rückrufliste ----------

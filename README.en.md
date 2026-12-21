@@ -41,7 +41,12 @@ Caller ──► number on the resource account ──► bot (this repo, bot/)
 - **Several queues:** one queue per resource account (number), each with its own languages, opening hours, holidays, overflow and behaviour outside opening hours, e.g. one per branch. The console shows them together or filtered.
 - **Language menu:** if a queue has several languages, the caller chooses with a key ("Pour le français, appuyez sur le 1 …"). Without a key the first language applies after 20 seconds.
 - **Voicemail:** outside opening hours the caller can leave a message (up to 2 minutes, end with # or silence).
-- **Callback list:** callers who hung up in the queue and voicemail messages. Listen, call back in Teams with one click, mark as done. If the caller is connected later, the entry is closed automatically. Entries and messages are deleted after 30 days.
+- **Callback list** (own tab): callers who hung up in the queue and voicemail messages. Listen, call back in Teams with one click, mark as done. If the caller is connected later, the entry is closed automatically. Entries and messages are deleted after 30 days.
+- **Access per queue:** each queue can have Entra groups; only their members see its calls, callbacks and daily figures and may handle them. Supervisor groups (e.g. management) and the role `Vermittlung.Admin` see all. The bot checks membership (nested too) and rejects actions on other queues.
+- **Status bar:** when a queue is selected (or only one is visible): open until or closed until, number, overflow and how many in the team are available.
+- **Transfers:** quick targets per queue (person, number or another queue), move a call to another queue (the displayed waiting time keeps running), send the caller to voicemail. Overflow and the after-hours target can also be another queue.
+- **Known numbers:** the console shows how often a number called in the last 30 days (stored only as a hash).
+- **Design:** dark or light scheme, accent and header colour, square corners, own fonts and logo (files on the same SharePoint environment) in the web part properties; for the Teams app via the tenant property `VermittlungDesign`. Language selectable by hand (Auto, DE, FR, IT, EN).
 - **Alert sound:** for new calls and every 30 seconds while someone is waiting; can be switched on and off in the console header.
 - **Daily figures:** picked up, transferred, overflow, abandoned, closed, messages.
 - **Settings in the console** (role `Vermittlung.Admin` only): queue name, opening hours per weekday, holidays, overflow and target outside opening hours (contact or number), hold music, upload and play your own announcements (WAV, MP3, M4A, OGG, FLAC – the bot converts them).
@@ -62,7 +67,7 @@ Further limits:
 
 1. New app registration named **"Vermittlung"** (the name must be exactly this, the console requests its permission under this name), accounts in this organizational directory only.
 2. **Do not create a client secret.** The bot signs in with a certificate only (step 2).
-3. The API scope `access`, the app roles `Vermittlung.Operator` and `Vermittlung.Admin` and the Graph permissions `Calls.Initiate.All`, `Calls.JoinGroupCall.All` and `Calls.AccessMedia.All` (for voicemail) are set by `scripts/setup.ps1` (step 4).
+3. The API scope `access`, the app roles `Vermittlung.Operator` and `Vermittlung.Admin` and the Graph permissions `Calls.Initiate.All`, `Calls.JoinGroupCall.All`, `Calls.AccessMedia.All` (voicemail) as well as `GroupMember.Read.All` and `User.ReadBasic.All` (access per queue) are set by `scripts/setup.ps1` (step 4).
 4. MFA: the token SharePoint obtains for the console contains no `amr` claim. The bot accepts it with tenant, scope and role; MFA comes from the sign-in to the tenant (security defaults or Conditional Access). If a token contains `amr` without an MFA method, the bot rejects it.
 5. App logo: upload `assets/entra-app-logo.png` under "Branding & properties" (215 × 215 px).
 
@@ -171,6 +176,23 @@ The values in `deploy/.env` are the defaults (one queue for all calls). Once set
 
 Calls to an account without its own queue go to the queue with "All other calls".
 
+### Access per queue (e.g. locations)
+
+- Under Settings › Queue › Access choose the groups that handle it. Without a group all operators see the queue.
+- Under Settings › Supervision the groups that see all queues.
+- Memberships are cached for five minutes and checked again right after the settings are saved.
+- Targets in other queues are written `queue:<id>` (quick targets, overflow, after hours). A call is moved at most three times.
+
+### Design for the Teams app
+
+Teams has no web part properties. There the tenant property `VermittlungDesign` (JSON) applies, e.g.:
+
+```powershell
+Set-PnPStorageEntity -Key VermittlungDesign -Value '{"scheme":"light","accent":"#0a6fb7","header":"#1a1a1a","square":true,"title":"Switchboard","logoUrl":"/sites/assets/SiteAssets/logo.svg","fontUrl":"/sites/assets/SiteAssets/text.woff2"}'
+```
+
+Fields: `scheme` (`dark`/`light`), `accent`, `header` (#RRGGBB), `square`, `title`, `logoUrl`, `font`, `fontUrl`, `headFont`, `headFontUrl`. Logo and fonts only from the same SharePoint environment; accent colours that are too light or too dark are adjusted for readability.
+
 ## Configuration (`deploy/.env`)
 
 | Variable | Meaning |
@@ -233,6 +255,7 @@ From 30 days before expiry the bot logs a daily warning, `/health` shows the rem
 | `POST` | `/api/calls/{id}/pickup` | hand over to the signed-in attendant |
 | `POST` | `/api/calls/{id}/transfer` | `{ "target": "<user ID or +41…>", "label": "…" }` |
 | `POST` | `/api/calls/{id}/hangup` | end the call |
+| `POST` | `/api/calls/{id}/voicemail` | send a waiting caller to voicemail |
 | `POST` | `/api/callbacks/{id}/done` | mark a callback as done |
 | `GET` | `/api/callbacks/{id}/audio` | listen to a voicemail message (logged) |
 | `GET`, `POST` | `/api/admin/settings` | read and save settings (`Vermittlung.Admin` only) |

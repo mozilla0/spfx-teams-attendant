@@ -3,7 +3,7 @@
   "solution": {
     "name": "Vermittlung",
     "id": "fd673566-a928-425f-a7be-7e510f103944",
-    "version": "0.8.3.0",
+    "version": "0.9.0.0",
     "includeClientSideAssets": true,
     "skipFeatureDeployment": true,
     "isDomainIsolated": false,
@@ -52,7 +52,7 @@
         "title": "Vermittlung",
         "description": "Web Part und Teams-App «Vermittlung»",
         "id": "fc8214c2-52c8-4b50-b000-75bc3cdfa254",
-        "version": "0.8.3.0"
+        "version": "0.9.0.0"
       }
     ],
     "iconPath": "images/vermittlung-icon.png"

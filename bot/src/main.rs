@@ -10,6 +10,7 @@ mod calls;
 mod config;
 mod entra;
 mod fault;
+mod history;
 mod hours;
 mod settings;
 mod version;
@@ -180,6 +181,31 @@ fn lang_of(q: &LangQuery) -> String {
     }
 }
 
+/// Darf der Vermittler dieses Gespräch bedienen? (Warteschlange sichtbar)
+async fn guard_call(st: &AppState, op: &Operator, id: &str) -> Result<(), Response> {
+    let Some(queue) = st.hub.queue_of(id).await else {
+        return Err(fault(StatusCode::CONFLICT, &Fault::new("call.gone")));
+    };
+    if st.hub.access(&op.oid, op.admin).await.sees(&queue) {
+        Ok(())
+    } else {
+        tracing::info!("{}: kein Zugriff auf Warteschlange {queue}", op.upn);
+        Err(fault(StatusCode::FORBIDDEN, &Fault::new("call.forbidden")))
+    }
+}
+
+/// Darf der Vermittler diesen Rückruf sehen?
+async fn guard_callback(st: &AppState, op: &Operator, id: &str) -> Result<(), Response> {
+    let Some(cb) = st.hub.callbacks.get(id).await else {
+        return Err(fault(StatusCode::NOT_FOUND, &Fault::new("callback.gone")));
+    };
+    if st.hub.access(&op.oid, op.admin).await.sees(&cb.queue) {
+        Ok(())
+    } else {
+        Err(fault(StatusCode::FORBIDDEN, &Fault::new("call.forbidden")))
+    }
+}
+
 async fn admin(st: &AppState, h: &HeaderMap) -> Result<Operator, Response> {
     let op = operator(st, h).await?;
     if !op.admin {
@@ -251,6 +277,7 @@ async fn admin_save_settings(
     }
     tracing::info!("Einstellungen geändert durch {}", op.upn);
     st.hub.set_active(active);
+    st.hub.forget_members().await;
     StatusCode::NO_CONTENT.into_response()
 }
 
@@ -356,7 +383,8 @@ async fn api_state(State(st): State<AppState>, headers: HeaderMap) -> Response {
         Ok(o) => o,
         Err(r) => return r,
     };
-    let mut snap = st.hub.snapshot().await;
+    let access = st.hub.access(&op.oid, op.admin).await;
+    let mut snap = st.hub.snapshot(&access).await;
     snap["me"] = json!(op);
     snap["version"] = json!(version::VERSION);
     Json(snap).into_response()
@@ -371,6 +399,9 @@ async fn api_pickup(
         Ok(o) => o,
         Err(r) => return r,
     };
+    if let Err(r) = guard_call(&st, &op, &id).await {
+        return r;
+    }
     tracing::info!("{} übernimmt {id}", op.upn);
     match st.hub.pickup(&id, &op.oid, &op.name).await {
         Ok(()) => StatusCode::ACCEPTED.into_response(),
@@ -394,6 +425,9 @@ async fn api_transfer(
         Ok(o) => o,
         Err(r) => return r,
     };
+    if let Err(r) = guard_call(&st, &op, &id).await {
+        return r;
+    }
     let target = match Target::parse(&req.target) {
         Ok(t) => t,
         Err(e) => return fault(StatusCode::BAD_REQUEST, &e),
@@ -421,8 +455,31 @@ async fn api_hangup(
         Ok(o) => o,
         Err(r) => return r,
     };
+    if let Err(r) = guard_call(&st, &op, &id).await {
+        return r;
+    }
     tracing::info!("{} beendet {id}", op.upn);
     match st.hub.hangup(&id).await {
+        Ok(()) => StatusCode::ACCEPTED.into_response(),
+        Err(e) => fault(StatusCode::CONFLICT, &e),
+    }
+}
+
+/// Wartenden Anrufer in die Combox schicken
+async fn api_voicemail(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Response {
+    let op = match operator(&st, &headers).await {
+        Ok(o) => o,
+        Err(r) => return r,
+    };
+    if let Err(r) = guard_call(&st, &op, &id).await {
+        return r;
+    }
+    tracing::info!("{} schickt {id} in die Combox", op.upn);
+    match st.hub.to_voicemail(&id).await {
         Ok(()) => StatusCode::ACCEPTED.into_response(),
         Err(e) => fault(StatusCode::CONFLICT, &e),
     }
@@ -438,6 +495,9 @@ async fn api_callback_done(
         Ok(o) => o,
         Err(r) => return r,
     };
+    if let Err(r) = guard_callback(&st, &op, &id).await {
+        return r;
+    }
     if st.hub.callbacks.done(&id, &op.upn).await {
         tracing::info!("Rückruf {id} erledigt durch {}", op.upn);
         StatusCode::NO_CONTENT.into_response()
@@ -456,6 +516,9 @@ async fn api_callback_audio(
         Ok(o) => o,
         Err(r) => return r,
     };
+    if let Err(r) = guard_callback(&st, &op, &id).await {
+        return r;
+    }
     let known = st.hub.callbacks.get(&id).await;
     let Some(path) = known.and_then(|_| st.hub.callbacks.audio_path(&id)) else {
         return fault(StatusCode::NOT_FOUND, &Fault::new("callback.gone"));
@@ -579,6 +642,7 @@ async fn main() {
         .route("/api/calls/{id}/pickup", post(api_pickup))
         .route("/api/calls/{id}/transfer", post(api_transfer))
         .route("/api/calls/{id}/hangup", post(api_hangup))
+        .route("/api/calls/{id}/voicemail", post(api_voicemail))
         .route("/api/callbacks/{id}/done", post(api_callback_done))
         .route("/api/callbacks/{id}/audio", get(api_callback_audio))
         .route(

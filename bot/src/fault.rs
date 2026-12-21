@@ -53,6 +53,10 @@ impl Fault {
             "call.busy" => "Gespräch wird bereits weitergeleitet".into(),
             "call.connecting" => "Gespräch wird noch aufgebaut".into(),
             "call.graph" => format!("Microsoft Graph: {}", a(0)),
+            "call.forbidden" => "Kein Zugriff auf diese Warteschlange".into(),
+            "call.not_waiting" => "Nur ein wartender Anruf ist möglich".into(),
+            "call.loop" => "Anruf wurde schon zu oft verschoben".into(),
+            "target.queue" => format!("Warteschlange «{}» gibt es nicht oder ist dieselbe", a(0)),
             "target.invalid" => format!(
                 "«{}» ist weder eine Benutzer-ID noch eine Nummer im Format +41…",
                 a(0)
@@ -74,6 +78,21 @@ impl Fault {
                 a(0)
             ),
             "settings.queue_dup" => format!("Kennung «{}» kommt doppelt vor", a(0)),
+            "settings.number" => format!("Warteschlange «{}»: Nummer höchstens 30 Zeichen", a(0)),
+            "settings.queue_groups" => format!(
+                "Warteschlange «{}»: höchstens zehn Gruppen, jede als Objekt-ID (GUID)",
+                a(0)
+            ),
+            "settings.supervisor_groups" => {
+                "Aufsichtsgruppen: höchstens zehn, jede als Objekt-ID (GUID)".into()
+            }
+            "settings.quick" => format!("Warteschlange «{}»: höchstens acht Schnellziele", a(0)),
+            "settings.quick_target" => format!("Schnellziel «{}» ungültig", a(0)),
+            "settings.queue_target" => format!(
+                "Warteschlange «{}»: Ziel «queue:{}» gibt es nicht oder zeigt auf sich selbst",
+                a(0),
+                a(1)
+            ),
             "settings.entry" => format!(
                 "Warteschlange «{}»: Ressourcenkonto als Objekt-ID (GUID) angeben",
                 a(0)

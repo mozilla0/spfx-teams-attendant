@@ -10,6 +10,7 @@ import type {
 } from '../services/BotService';
 import type { DirectoryService, IContact } from '../services/DirectoryService';
 import Kontaktgruppen from './Kontaktgruppen';
+import GroupPicker from './GroupPicker';
 import { type Key, t } from '../i18n';
 
 export interface IEinstellungenProps {
@@ -41,14 +42,16 @@ interface ITargetProps {
   emptyText: string;
   value?: ITargetSetting;
   contacts: IContact[];
+  /** andere Warteschlangen als Ziel (queue:<kennung>) */
+  queues?: { id: string; name: string }[];
   onChange: (v: ITargetSetting | undefined) => void;
 }
 
-/** Ziel wählen: nichts, ein Kontakt aus dem Verzeichnis oder eine Nummer */
+/** Ziel wählen: nichts, ein Kontakt, eine andere Warteschlange oder eine Nummer */
 const TargetPicker: React.FC<ITargetProps> = (p) => {
   const cur = p.value?.target || '';
   const isNumber = cur.startsWith('+') || cur.startsWith('00');
-  const known = p.contacts.some((c) => c.id === cur);
+  const known = p.contacts.some((c) => c.id === cur) || cur.startsWith('queue:');
   const [numberMode, setNumberMode] = React.useState(isNumber);
   React.useEffect(() => setNumberMode(isNumber), [p.id]);
   const selected = numberMode ? NUMBER : cur ? cur : NONE;
@@ -67,6 +70,10 @@ const TargetPicker: React.FC<ITargetProps> = (p) => {
             } else if (v === NONE) {
               setNumberMode(false);
               p.onChange(undefined);
+            } else if (v.startsWith('queue:')) {
+              setNumberMode(false);
+              const q = (p.queues || []).find((x) => `queue:${x.id}` === v);
+              p.onChange({ target: v, label: q?.name || v });
             } else {
               setNumberMode(false);
               const c = p.contacts.find((x) => x.id === v);
@@ -77,6 +84,15 @@ const TargetPicker: React.FC<ITargetProps> = (p) => {
           <option value={NONE}>{p.emptyText}</option>
           <option value={NUMBER}>{t('phoneNumberOption')}</option>
           {!known && cur && !isNumber && <option value={cur}>{p.value?.label || cur}</option>}
+          {(p.queues || []).length > 0 && (
+            <optgroup label={t('queuesTitle')}>
+              {(p.queues || []).map((q) => (
+                <option key={q.id} value={`queue:${q.id}`}>
+                  {t('queueOption', q.name)}
+                </option>
+              ))}
+            </optgroup>
+          )}
           {p.contacts.map((c) => (
             <option key={c.id} value={c.id}>
               {c.name}
@@ -128,7 +144,10 @@ function newQueue(template: IQueueSettings, taken: string[]): IQueueSettings {
     week: template.week.map((d) => d.map((r) => [...r])),
     overflow: undefined,
     closed: undefined,
-    voicemail: false
+    voicemail: false,
+    number: '',
+    groups: [],
+    quick: []
   };
 }
 
@@ -182,6 +201,10 @@ const Einstellungen: React.FC<IEinstellungenProps> = ({ bot, contacts, directory
 
   const updateQueue = (patch: Partial<IQueueSettings>): void =>
     setS({ ...s, queues: s.queues.map((x, i) => (i === index ? { ...x, ...patch } : x)) });
+  const others = s.queues.filter((_, i) => i !== index).map((x) => ({ id: x.id, name: x.name || x.id }));
+  const quick = q.quick || [];
+  const setQuick = (i: number, v: ITargetSetting | undefined): void =>
+    updateQueue({ quick: v ? quick.map((x, j) => (j === i ? v : x)) : quick.filter((_, j) => j !== i) });
 
   const copyWeek = (): string[][][] => q.week.map((d) => d.map((r) => [...r]));
   const setSlot = (day: number, idx: number, part: 0 | 1, value: string): void => {
@@ -240,7 +263,12 @@ const Einstellungen: React.FC<IEinstellungenProps> = ({ bot, contacts, directory
     setBusy(true);
     setMessage(undefined);
     try {
-      await bot.saveSettings(s);
+      // leere Schnellziele weglassen
+      const clean: ISettings = {
+        ...s,
+        queues: s.queues.map((x) => ({ ...x, quick: (x.quick || []).filter((qt) => qt.target.trim()) }))
+      };
+      await bot.saveSettings(clean);
       setMessage({ ok: true, text: t('saved') });
       onSaved();
     } catch (e) {
@@ -339,6 +367,16 @@ const Einstellungen: React.FC<IEinstellungenProps> = ({ bot, contacts, directory
             <input id="v-name" value={q.name} maxLength={40} onChange={(e) => updateQueue({ name: e.target.value })} />
           </div>
           <div className={styles.field}>
+            <label htmlFor="v-number">{t('queueNumber')}</label>
+            <input
+              id="v-number"
+              value={q.number || ''}
+              maxLength={30}
+              placeholder="000 000 00 00"
+              onChange={(e) => updateQueue({ number: e.target.value })}
+            />
+          </div>
+          <div className={styles.field}>
             <label htmlFor="v-id">{t('queueId')}</label>
             <input
               id="v-id"
@@ -403,9 +441,53 @@ const Einstellungen: React.FC<IEinstellungenProps> = ({ bot, contacts, directory
             emptyText={t('noOverflow')}
             value={q.overflow}
             contacts={contacts}
+            queues={others}
             onChange={(v) => updateQueue({ overflow: v })}
           />
         </div>
+
+        <h3 className={styles.subhead}>{t('accessTitle')}</h3>
+        <GroupPicker
+          id={`v-groups-${index}`}
+          label={t('queueGroups')}
+          hint={t('queueGroupsHint')}
+          value={q.groups || []}
+          directory={directory}
+          onChange={(groups) => updateQueue({ groups })}
+        />
+
+        <h3 className={styles.subhead}>{t('quickTitle')}</h3>
+        <span className={styles.sub}>{t('quickHint')}</span>
+        {quick.map((qt, i) => (
+          <div key={i} className={styles.row}>
+            <TargetPicker
+              id={`v-quick-${index}-${i}`}
+              label={t('quickTarget', i + 1)}
+              emptyText={t('remove')}
+              value={qt}
+              contacts={contacts}
+              queues={others}
+              onChange={(v) => setQuick(i, v)}
+            />
+            <div className={styles.field}>
+              <label htmlFor={`v-quick-label-${index}-${i}`}>{t('quickLabel')}</label>
+              <input
+                id={`v-quick-label-${index}-${i}`}
+                value={qt.label}
+                maxLength={40}
+                onChange={(e) => setQuick(i, { ...qt, label: e.target.value })}
+              />
+            </div>
+          </div>
+        ))}
+        <button
+          type="button"
+          className={styles.link}
+          disabled={quick.length >= 8}
+          onClick={() => updateQueue({ quick: [...quick, { target: '', label: '' }] })}
+        >
+          {t('quickAdd')}
+        </button>
 
         <h3 className={styles.subhead}>{t('languagesTitle')}</h3>
         <div className={styles.row}>
@@ -550,9 +632,22 @@ const Einstellungen: React.FC<IEinstellungenProps> = ({ bot, contacts, directory
             emptyText={t('noClosedTarget')}
             value={q.closed}
             contacts={contacts}
+            queues={others}
             onChange={(v) => updateQueue({ closed: v || { target: '', label: '' } })}
           />
         )}
+      </section>
+
+      <section className={styles.card}>
+        <h2>{t('supervisorTitle')}</h2>
+        <GroupPicker
+          id="v-supervisors"
+          label={t('supervisorGroups')}
+          hint={t('supervisorHint')}
+          value={s.supervisor_groups || []}
+          directory={directory}
+          onChange={(supervisor_groups) => setS({ ...s, supervisor_groups })}
+        />
       </section>
 
       <Kontaktgruppen

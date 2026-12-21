@@ -289,6 +289,43 @@ impl Entra {
         Ok(token)
     }
 
+    /// In welchen der angegebenen Gruppen ist der Benutzer Mitglied (auch verschachtelt)?
+    /// Graph `checkMemberGroups`, höchstens 20 Gruppen pro Abfrage.
+    pub async fn member_groups(
+        &self,
+        oid: &str,
+        groups: &std::collections::BTreeSet<String>,
+    ) -> Result<std::collections::BTreeSet<String>, String> {
+        if !is_guid(oid) {
+            return Err("Benutzer-ID ungültig".into());
+        }
+        let token = self.graph_token().await?;
+        let all: Vec<&String> = groups.iter().collect();
+        let mut found = std::collections::BTreeSet::new();
+        for chunk in all.chunks(20) {
+            let res = self
+                .http
+                .post(format!(
+                    "https://graph.microsoft.com/v1.0/users/{oid}/checkMemberGroups"
+                ))
+                .bearer_auth(&token)
+                .json(&serde_json::json!({ "groupIds": chunk }))
+                .send()
+                .await
+                .map_err(|e| format!("Graph nicht erreichbar: {e}"))?;
+            if !res.status().is_success() {
+                return Err(format!("Graph {}", res.status()));
+            }
+            let v: serde_json::Value = res.json().await.map_err(|e| e.to_string())?;
+            for g in v["value"].as_array().into_iter().flatten() {
+                if let Some(g) = g.as_str() {
+                    found.insert(g.to_lowercase());
+                }
+            }
+        }
+        Ok(found)
+    }
+
     async fn fetch_json<T: DeserializeOwned>(&self, url: &str) -> Result<T, String> {
         self.http
             .get(url)

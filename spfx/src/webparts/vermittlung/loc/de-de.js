@@ -7,6 +7,19 @@ define([], function () {
     DisplayGroupName: 'Anzeige',
     ShowMeLabel: 'Angemeldeten Benutzer oben rechts zeigen',
     On: 'Ein',
-    Off: 'Aus'
+    Off: 'Aus',
+    DesignGroupName: 'Design',
+    DesignSchemeLabel: 'Farbschema',
+    DesignDark: 'Dunkel',
+    DesignLight: 'Hell',
+    DesignAccentLabel: 'Akzentfarbe (#RRGGBB)',
+    DesignHeaderLabel: 'Farbe des Kopfs (#RRGGBB)',
+    DesignSquareLabel: 'Eckige Ecken',
+    DesignTitleLabel: 'Titel statt «Vermittlung»',
+    DesignLogoLabel: 'Logo (Bild auf dieser SharePoint-Umgebung)',
+    DesignFontLabel: 'Schrift für Text (Name)',
+    DesignFontUrlLabel: 'Schriftdatei für Text (woff2, diese SharePoint-Umgebung)',
+    DesignHeadFontLabel: 'Schrift für Titel (Name)',
+    DesignHeadFontUrlLabel: 'Schriftdatei für Titel (woff2, diese SharePoint-Umgebung)'
   };
 });

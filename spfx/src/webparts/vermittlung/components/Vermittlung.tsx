@@ -1,11 +1,11 @@
 import * as React from 'react';
 import styles from './Vermittlung.module.scss';
-import type { BotService, ICall, ICallback, IContactGroup, IState } from '../services/BotService';
+import type { BotService, ICall, ICallback, IContactGroup, IQueue, IState } from '../services/BotService';
 import { RELEASES } from '../changelog.generated';
 import { Chime } from '../services/Chime';
 import Einstellungen from './Einstellungen';
 import Fehlergrenze from './Fehlergrenze';
-import { getLanguage, locale, t, tryT } from '../i18n';
+import { getLanguage, type Language, locale, setLanguage, t, tryT } from '../i18n';
 import {
   type Availability,
   type DirectoryService,
@@ -28,7 +28,15 @@ export interface IVermittlungProps {
   showBrand?: boolean;
   /** Link öffnen (in Teams über Teams, sonst neues Fenster) */
   openLink?: (url: string) => void;
+  /** Farben, Schrift und Ecken als CSS-Variablen (Design aus den Web-Part-Eigenschaften) */
+  themeVars?: Record<string, string>;
+  /** eigener Titel statt «Vermittlung» (nur wenn Symbol und Titel sichtbar sind) */
+  brandTitle?: string;
+  /** Logo (Bild auf derselben SharePoint-Umgebung) statt des Symbols */
+  logoUrl?: string;
 }
+
+const LANGS: Language[] = ['de', 'fr', 'it', 'en'];
 
 function presenceName(a: Availability): string {
   switch (a) {
@@ -138,7 +146,30 @@ const Vermittlung: React.FC<IVermittlungProps> = (props) => {
   const [number, setNumber] = React.useState('');
   const [working, setWorking] = React.useState(false);
   const [showVersion, setShowVersion] = React.useState(false);
-  const [tab, setTab] = React.useState<'konsole' | 'einstellungen'>('konsole');
+  const [tab, setTab] = React.useState<'konsole' | 'rueckrufe' | 'einstellungen'>('konsole');
+  const [quickQueue, setQuickQueue] = React.useState('');
+
+  // Sprache von Hand (im Browser gespeichert); «auto» = Sprache von Teams bzw. SharePoint
+  const langKey = `${props.storageKey}:sprache`;
+  const autoLang = React.useRef<Language>(getLanguage());
+  const [lang, setLang] = React.useState<string>(() => {
+    try {
+      const v = localStorage.getItem(langKey) || 'auto';
+      if (v !== 'auto') setLanguage(v);
+      return v;
+    } catch {
+      return 'auto';
+    }
+  });
+  const chooseLang = (v: string): void => {
+    setLanguage(v === 'auto' ? autoLang.current : v);
+    setLang(v);
+    try {
+      localStorage.setItem(langKey, v);
+    } catch {
+      // ohne Speicher gilt die Wahl nur bis zum Neuladen
+    }
+  };
   const [queueFilter, setQueueFilter] = React.useState('');
   const [voicemail, setVoicemail] = React.useState<{ id: string; url: string } | undefined>();
 
@@ -348,7 +379,46 @@ const Vermittlung: React.FC<IVermittlungProps> = (props) => {
 
   const queues = state?.queues || [];
   const multi = queues.length > 1;
-  const queueName = (id: string): string => queues.find((x) => x.id === id)?.name || id;
+  const queueName = (id: string): string =>
+    queues.find((x) => x.id === id)?.name || state?.queue_targets?.find((x) => x.id === id)?.name || id;
+  // Warteschlange im Blick: gefiltert oder die einzige sichtbare
+  const focus: IQueue | undefined = queueFilter
+    ? queues.find((x) => x.id === queueFilter)
+    : queues.length === 1
+      ? queues[0]
+      : undefined;
+
+  // Wie viele im Team der Warteschlange frei sind (Mitglieder ihrer Gruppen, Präsenz)
+  const focusGroups = (focus?.groups || []).join(',');
+  const [team, setTeam] = React.useState<{ key: string; total: number; free: number } | undefined>();
+  React.useEffect(() => {
+    setTeam(undefined);
+    if (!directory || !focusGroups) return undefined;
+    let stop = false;
+    const load = async (): Promise<void> => {
+      const ids = new Set<string>();
+      for (const g of focusGroups.split(',')) {
+        (await directory.groupMembers(g)).forEach((id) => ids.add(id));
+      }
+      const list = Array.from(ids).slice(0, 650);
+      const pres = list.length ? await directory.presence(list) : new Map<string, IPresence>();
+      let free = 0;
+      pres.forEach((p) => {
+        if (p.availability === 'Available') free++;
+      });
+      if (!stop) setTeam({ key: focusGroups, total: list.length, free });
+    };
+    const kick = (): void => {
+      load().catch(() => undefined);
+    };
+    kick();
+    const iv = window.setInterval(kick, 60000);
+    return () => {
+      stop = true;
+      window.clearInterval(iv);
+    };
+  }, [directory, focusGroups]);
+
   const calls = (state?.calls || []).filter((c) => !queueFilter || c.queue === queueFilter);
   const callbacks = (state?.callbacks || []).filter((c) => !queueFilter || c.queue === queueFilter);
   const call: ICall | undefined = calls.find((c) => c.id === selectedCall) || calls.find((c) => c.phase === 'waiting');
@@ -423,6 +493,18 @@ const Vermittlung: React.FC<IVermittlungProps> = (props) => {
         ? styles.waitMid
         : styles.waitShort;
 
+  /** «bis 17:30» bzw. «ab Mo 08:00» */
+  const changeText = (q: IQueue): string => {
+    if (!q.next_change) return q.open ? t('statusAlways') : '';
+    const d = new Date(q.next_change * 1000);
+    const sameDay = new Date().toDateString() === d.toDateString();
+    const at = sameDay ? clock(d) : `${d.toLocaleDateString(locale(), { weekday: 'short' })} ${clock(d)}`;
+    return q.open ? t('statusUntil', at) : t('statusFrom', at);
+  };
+
+  const knownText = (c: ICall): string =>
+    c.known === undefined ? '' : c.known > 0 ? t('knownNumber', c.known) : t('newNumber');
+
   /** Zeit eines Rückrufs: heute nur Uhrzeit, sonst Datum und Uhrzeit */
   const when = (ts: number): string => {
     const d = new Date(ts * 1000);
@@ -455,10 +537,11 @@ const Vermittlung: React.FC<IVermittlungProps> = (props) => {
   };
 
   return (
-    <div className={styles.app}>
+    <div className={styles.app} style={props.themeVars as React.CSSProperties}>
       <header className={styles.header}>
         <div className={styles.brand}>
-          {props.showBrand !== false && (
+          {props.showBrand !== false && props.logoUrl && <img className={styles.logoImg} src={props.logoUrl} alt="" />}
+          {props.showBrand !== false && !props.logoUrl && (
             <span className={styles.logo} aria-hidden="true">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                 <path d="M4 13a8 8 0 0 1 16 0" />
@@ -467,8 +550,8 @@ const Vermittlung: React.FC<IVermittlungProps> = (props) => {
               </svg>
             </span>
           )}
-          <h1 className={props.showBrand !== false ? styles.title : styles.srOnly}>{t('title')}</h1>
-          {state?.me.admin && (
+          <h1 className={props.showBrand !== false ? styles.title : styles.srOnly}>{props.brandTitle || t('title')}</h1>
+          {state && (
             <div className={styles.tabs} role="tablist">
               <button
                 type="button"
@@ -482,15 +565,27 @@ const Vermittlung: React.FC<IVermittlungProps> = (props) => {
               <button
                 type="button"
                 role="tab"
-                aria-selected={tab === 'einstellungen'}
-                className={tab === 'einstellungen' ? styles.tabOn : styles.tab}
-                onClick={() => setTab('einstellungen')}
+                aria-selected={tab === 'rueckrufe'}
+                className={tab === 'rueckrufe' ? styles.tabOn : styles.tab}
+                onClick={() => setTab('rueckrufe')}
               >
-                {t('tabSettings')}
+                {t('callbacks')}
+                {callbacks.length > 0 && <span className={styles.tabCount}>{callbacks.length}</span>}
               </button>
+              {state.me.admin && (
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === 'einstellungen'}
+                  className={tab === 'einstellungen' ? styles.tabOn : styles.tab}
+                  onClick={() => setTab('einstellungen')}
+                >
+                  {t('tabSettings')}
+                </button>
+              )}
             </div>
           )}
-          {queues.map((qq) => (
+          {queues.length <= 3 && queues.map((qq) => (
             <span key={qq.id} className={qq.open ? styles.badgeOpen : styles.badgeClosed}>
               {qq.name} · {qq.open ? t('open') : t('closed')}
             </span>
@@ -505,7 +600,7 @@ const Vermittlung: React.FC<IVermittlungProps> = (props) => {
               {t('kpiLongest')} <strong>{duration(state.longest_wait)}</strong>
             </div>
             <div>
-              {t('kpiAnswered')} <strong>{state.stats.answered ?? 0}</strong>
+              {t('kpiAnswered')} <strong>{(focus && multi && focus.stats ? focus.stats : state.stats).answered ?? 0}</strong>
             </div>
             <button
               type="button"
@@ -526,6 +621,19 @@ const Vermittlung: React.FC<IVermittlungProps> = (props) => {
               </svg>
               <span>{soundOn ? (soundReady ? t('soundOn') : t('soundClick')) : t('soundOff')}</span>
             </button>
+            <select
+              className={styles.langSelect}
+              aria-label={t('languageSwitch')}
+              value={lang}
+              onChange={(e) => chooseLang(e.target.value)}
+            >
+              <option value="auto">{t('languageAuto')}</option>
+              {LANGS.map((l) => (
+                <option key={l} value={l}>
+                  {l.toUpperCase()}
+                </option>
+              ))}
+            </select>
             {props.showMe && (
               <div className={styles.me} title={state.me.upn}>
                 {initials(state.me.name)}
@@ -553,7 +661,108 @@ const Vermittlung: React.FC<IVermittlungProps> = (props) => {
         </Fehlergrenze>
       )}
 
-      <main className={styles.grid} hidden={tab === 'einstellungen'}>
+      {tab === 'konsole' && focus && (
+        <div className={styles.status} aria-label={t('statusTitle', focus.name)}>
+          <div>
+            <strong className={focus.open ? styles.statusOpen : styles.statusClosed}>
+              {focus.open ? t('statusOpen') : t('statusClosed')}
+            </strong>
+            <span>{changeText(focus) || focus.name}</span>
+          </div>
+          {focus.number && (
+            <div>
+              <strong>{focus.number}</strong>
+              <span>{t('statusNumber')}</span>
+            </div>
+          )}
+          <div>
+            <strong>{focus.overflow_seconds ? t('statusOverflow', focus.overflow_seconds) : t('off')}</strong>
+            <span>{focus.overflow_seconds ? t('statusOverflowTo', focus.overflow_label || '') : t('overflow')}</span>
+          </div>
+          {team && team.key === focusGroups && (
+            <div>
+              <strong>{t('statusFree', team.free)}</strong>
+              <span>{t('statusTeam', team.total)}</span>
+            </div>
+          )}
+        </div>
+      )}
+
+      {tab === 'rueckrufe' && (
+        <main className={styles.callbacksPage}>
+          {multi && (
+            <div className={styles.chips}>
+              {[['', t('allQueues')], ...queues.map((qq) => [qq.id, qq.name])].map(([id, label]) => (
+                <button
+                  key={id || 'alle'}
+                  type="button"
+                  className={queueFilter === id ? styles.chipOn : styles.chip}
+                  aria-pressed={queueFilter === id}
+                  onClick={() => setQueueFilter(id)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
+          <div className={styles.card}>
+            <div className={styles.cardHead}>
+              <h2>{t('callbacks')}</h2>
+              {callbacks.length > 0 && <span className={styles.gold}>{callbacks.length}</span>}
+            </div>
+            {callbacks.length === 0 && <p className={styles.empty}>{t('noCallbacks')}</p>}
+            <div className={styles.callbacks}>
+              {callbacks.slice(0, 100).map((cb) => (
+                <div key={cb.id} className={styles.callback}>
+                  <div className={styles.callbackText}>
+                    <strong>{cbName(cb)}</strong>
+                    <span className={styles.sub}>
+                      {[
+                        when(cb.time),
+                        multi ? queueName(cb.queue) : '',
+                        cb.kind === 'voicemail'
+                          ? t('cbVoicemail', duration(cb.seconds || 0))
+                          : t('cbAbandoned', duration(cb.waited))
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </span>
+                    {voicemail?.id === cb.id && <audio className={styles.player} src={voicemail.url} controls autoPlay />}
+                  </div>
+                  <div className={styles.row}>
+                    {cb.kind === 'voicemail' && (
+                      <button type="button" className={styles.secondary} onClick={() => listen(cb)}>
+                        {voicemail?.id === cb.id ? t('close') : t('cbListen')}
+                      </button>
+                    )}
+                    {cb.number && (
+                      <button type="button" className={styles.secondary} onClick={() => callBack(cb)}>
+                        {t('cbCall')}
+                      </button>
+                    )}
+                    {bot && (
+                      <button
+                        type="button"
+                        className={styles.link}
+                        onClick={() => act(() => bot.callbackDone(cb.id), t('cbDoneNotice'))}
+                      >
+                        {t('cbDone')}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+            {notice && (
+              <p className={styles.notice} role="status">
+                {notice}
+              </p>
+            )}
+          </div>
+        </main>
+      )}
+
+      <main className={styles.grid} hidden={tab !== 'konsole'}>
         <section className={styles.panel} aria-label={t('queue')}>
           <div className={styles.panelHead}>
             <h2>{t('queue')}</h2>
@@ -590,6 +799,7 @@ const Vermittlung: React.FC<IVermittlungProps> = (props) => {
                     {c.language && (multi || (queues.find((x) => x.id === c.queue)?.languages.length || 0) > 1)
                       ? ` · ${c.language.toUpperCase()}`
                       : ''}
+                    {c.known ? ` · ${t('knownShort', c.known)}` : ''}
                   </span>
                   <span className={styles.callPhase}>{phaseText(c)}</span>
                 </button>
@@ -638,6 +848,9 @@ const Vermittlung: React.FC<IVermittlungProps> = (props) => {
                   <div className={styles.callerText}>
                     <div className={styles.callerName}>{callerName(call)}</div>
                     <div className={styles.sub}>{prettyNumber(call.number)}</div>
+                    <div className={styles.sub}>
+                      {[multi ? queueName(call.queue) : '', knownText(call)].filter(Boolean).join(' · ')}
+                    </div>
                   </div>
                   <div className={styles.timer}>
                     <div className={styles.timerValue}>{duration(now - call.arrived)}</div>
@@ -671,6 +884,14 @@ const Vermittlung: React.FC<IVermittlungProps> = (props) => {
                     >
                       {contact ? t('transferTo', contact.name) : t('transferToContact')}
                     </button>
+                    <button
+                      type="button"
+                      className={styles.secondary}
+                      disabled={working}
+                      onClick={() => act(() => bot.voicemail(call.id), t('sentToVoicemail'))}
+                    >
+                      {t('toVoicemail')}
+                    </button>
                     <span className={styles.flex} />
                     <button
                       type="button"
@@ -680,6 +901,52 @@ const Vermittlung: React.FC<IVermittlungProps> = (props) => {
                     >
                       {t('hangUp')}
                     </button>
+                  </div>
+                )}
+                {bot && call.phase === 'waiting' && (
+                  <div className={styles.quick}>
+                    <span className={styles.quickLabel}>{t('quickTitle')}</span>
+                    {(queues.find((x) => x.id === call.queue)?.quick || []).map((qt, i) => (
+                      <button
+                        key={`${qt.target}-${i}`}
+                        type="button"
+                        className={styles.secondary}
+                        disabled={working}
+                        onClick={() => act(() => bot.transfer(call.id, qt.target, qt.label), t('transferred', qt.label))}
+                      >
+                        {qt.label}
+                      </button>
+                    ))}
+                    {(state?.queue_targets || []).filter((x) => x.id !== call.queue).length > 0 && (
+                      <span className={styles.row}>
+                        <select
+                          aria-label={t('toQueue')}
+                          value={quickQueue}
+                          onChange={(e) => setQuickQueue(e.target.value)}
+                        >
+                          <option value="">{t('toQueueChoose')}</option>
+                          {(state?.queue_targets || [])
+                            .filter((x) => x.id !== call.queue)
+                            .map((x) => (
+                              <option key={x.id} value={x.id}>
+                                {x.name}
+                              </option>
+                            ))}
+                        </select>
+                        <button
+                          type="button"
+                          className={styles.secondary}
+                          disabled={working || !quickQueue}
+                          onClick={() => {
+                            const name = queueName(quickQueue);
+                            act(() => bot.transfer(call.id, `queue:${quickQueue}`, name), t('movedToQueue', name));
+                            setQuickQueue('');
+                          }}
+                        >
+                          {t('toQueue')}
+                        </button>
+                      </span>
+                    )}
                   </div>
                 )}
                 {bot && call.phase === 'waiting' && (
@@ -713,56 +980,6 @@ const Vermittlung: React.FC<IVermittlungProps> = (props) => {
             )}
           </div>
 
-          <div className={styles.card}>
-            <div className={styles.cardHead}>
-              <h2>{t('callbacks')}</h2>
-              {callbacks.length > 0 && <span className={styles.gold}>{callbacks.length}</span>}
-            </div>
-            {callbacks.length === 0 && <p className={styles.empty}>{t('noCallbacks')}</p>}
-            <div className={styles.callbacks}>
-              {callbacks.slice(0, 30).map((cb) => (
-                <div key={cb.id} className={styles.callback}>
-                  <div className={styles.callbackText}>
-                    <strong>{cbName(cb)}</strong>
-                    <span className={styles.sub}>
-                      {[
-                        when(cb.time),
-                        multi ? queueName(cb.queue) : '',
-                        cb.kind === 'voicemail'
-                          ? t('cbVoicemail', duration(cb.seconds || 0))
-                          : t('cbAbandoned', duration(cb.waited))
-                      ]
-                        .filter(Boolean)
-                        .join(' · ')}
-                    </span>
-                    {voicemail?.id === cb.id && <audio className={styles.player} src={voicemail.url} controls autoPlay />}
-                  </div>
-                  <div className={styles.row}>
-                    {cb.kind === 'voicemail' && (
-                      <button type="button" className={styles.secondary} onClick={() => listen(cb)}>
-                        {voicemail?.id === cb.id ? t('close') : t('cbListen')}
-                      </button>
-                    )}
-                    {cb.number && (
-                      <button type="button" className={styles.secondary} onClick={() => callBack(cb)}>
-                        {t('cbCall')}
-                      </button>
-                    )}
-                    {bot && (
-                      <button
-                        type="button"
-                        className={styles.link}
-                        onClick={() => act(() => bot.callbackDone(cb.id), t('cbDoneNotice'))}
-                      >
-                        {t('cbDone')}
-                      </button>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-
           <div className={styles.cardMuted}>
             <h2>{t('howTitle')}</h2>
             <p>{t('howText')}</p>
@@ -770,30 +987,30 @@ const Vermittlung: React.FC<IVermittlungProps> = (props) => {
 
           {state && (
             <div className={styles.cardMuted}>
-              <h2>{t('today')}</h2>
+              <h2>{focus && multi ? `${t('today')} · ${focus.name}` : t('today')}</h2>
               <div className={styles.stats}>
                 <div>
-                  <strong>{state.stats.answered ?? 0}</strong>
+                  <strong>{(focus && multi && focus.stats ? focus.stats : state.stats).answered ?? 0}</strong>
                   <span>{t('statAnswered')}</span>
                 </div>
                 <div>
-                  <strong>{state.stats.transferred ?? 0}</strong>
+                  <strong>{(focus && multi && focus.stats ? focus.stats : state.stats).transferred ?? 0}</strong>
                   <span>{t('statTransferred')}</span>
                 </div>
                 <div>
-                  <strong>{state.stats.overflow ?? 0}</strong>
+                  <strong>{(focus && multi && focus.stats ? focus.stats : state.stats).overflow ?? 0}</strong>
                   <span>{t('statOverflow')}</span>
                 </div>
                 <div>
-                  <strong>{state.stats.abandoned ?? 0}</strong>
+                  <strong>{(focus && multi && focus.stats ? focus.stats : state.stats).abandoned ?? 0}</strong>
                   <span>{t('statAbandoned')}</span>
                 </div>
                 <div>
-                  <strong>{state.stats.closed ?? 0}</strong>
+                  <strong>{(focus && multi && focus.stats ? focus.stats : state.stats).closed ?? 0}</strong>
                   <span>{t('statClosed')}</span>
                 </div>
                 <div>
-                  <strong>{state.stats.voicemail ?? 0}</strong>
+                  <strong>{(focus && multi && focus.stats ? focus.stats : state.stats).voicemail ?? 0}</strong>
                   <span>{t('statVoicemail')}</span>
                 </div>
               </div>

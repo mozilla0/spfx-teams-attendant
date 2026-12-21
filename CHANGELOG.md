@@ -2,6 +2,30 @@
 
 Alle nennenswerten Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.9.0] – 2026-12-21
+
+### Neu
+
+- Zugriff pro Warteschlange: Entra-Gruppen bestimmen, wer eine Warteschlange sieht und bedient (Anrufe, Rückrufe, Tageszahlen); Aufsichtsgruppen und die Rolle Vermittlung.Admin sehen alle. Der Bot prüft die Mitgliedschaft serverseitig.
+- Anruf in eine andere Warteschlange schieben (`queue:<kennung>`), auch als Überlauf oder Ziel ausserhalb der Öffnungszeiten; die angezeigte Wartezeit läuft weiter, höchstens drei Verschiebungen.
+- Schnellziele pro Warteschlange beim ausgewählten Anruf.
+- Knopf «In die Combox» für einen wartenden Anruf.
+- Tageszahlen pro Warteschlange.
+- Statusleiste der gewählten Warteschlange: geöffnet bis bzw. geschlossen ab, Nummer, Überlauf, freie Personen im Team.
+- Rückrufe als eigener Tab mit Anzahl.
+- Sprache der Konsole von Hand wählbar (Auto, DE, FR, IT, EN).
+- Hinweis «bekannte Nummer» mit der Zahl früherer Anrufe der letzten 30 Tage (nur als Hash gespeichert, `history.json`).
+- Design: helles oder dunkles Schema, Akzent- und Kopffarbe, eckige Ecken, Titel, Logo und Schriften (nur von derselben SharePoint-Umgebung) in den Web-Part-Eigenschaften bzw. über die Tenant-Eigenschaft `VermittlungDesign`.
+
+### Geändert
+
+- `setup.ps1` setzt zusätzlich die Graph-Berechtigungen `GroupMember.Read.All` und `User.ReadBasic.All` (Prüfung der Gruppenmitgliedschaft).
+- Bei mehr als drei Warteschlangen zeigt der Kopf keine Statusabzeichen mehr; dafür gibt es die Statusleiste.
+
+### Sicherheit
+
+- Aktionen auf Anrufe und Rückrufe fremder Warteschlangen werden mit 403 abgelehnt; lässt sich die Mitgliedschaft nicht prüfen, bleiben nur Warteschlangen ohne Gruppen sichtbar.
+
 ## [0.8.3] – 2026-12-21
 
 ### Behoben

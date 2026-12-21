@@ -41,7 +41,12 @@ Anrufer ──► Nummer am Ressourcenkonto ──► Bot (dieses Repo, bot/)
 - **Mehrere Warteschlangen:** pro Ressourcenkonto (Nummer) eine eigene Warteschlange mit Sprachen, Öffnungszeiten, Feiertagen, Überlauf und Verhalten ausserhalb der Öffnungszeiten, z. B. eine pro Filiale. Die Konsole zeigt alle zusammen oder gefiltert.
 - **Sprachmenü:** Hat eine Warteschlange mehrere Sprachen, wählt der Anrufer mit einer Taste («Für Deutsch drücken Sie die Eins …»). Ohne Taste gilt nach 20 Sekunden die erste Sprache.
 - **Combox:** Ausserhalb der Öffnungszeiten kann der Anrufer eine Nachricht hinterlassen (bis 2 Minuten, Ende mit # oder Stille).
-- **Rückrufliste:** Anrufer, die in der Warteschlange aufgelegt haben, und Nachrichten der Combox. Anhören, mit einem Klick in Teams zurückrufen, als erledigt markieren. Wird der Anrufer später verbunden, erledigt sich der Eintrag selbst. Einträge und Nachrichten werden nach 30 Tagen gelöscht.
+- **Rückrufliste** (eigener Tab): Anrufer, die in der Warteschlange aufgelegt haben, und Nachrichten der Combox. Anhören, mit einem Klick in Teams zurückrufen, als erledigt markieren. Wird der Anrufer später verbunden, erledigt sich der Eintrag selbst. Einträge und Nachrichten werden nach 30 Tagen gelöscht.
+- **Zugriff pro Warteschlange:** Jede Warteschlange kann Entra-Gruppen haben; nur deren Mitglieder sehen ihre Anrufe, Rückrufe und Tageszahlen und dürfen sie bedienen. Aufsichtsgruppen (z. B. die Geschäftsleitung) und die Rolle `Vermittlung.Admin` sehen alle. Der Bot prüft die Mitgliedschaft (auch verschachtelt) und lehnt Aktionen auf fremde Warteschlangen ab.
+- **Statusleiste:** Ist eine Warteschlange gewählt (oder nur eine sichtbar): geöffnet bis bzw. geschlossen ab, Nummer, Überlauf und wie viele im Team frei sind.
+- **Weiterleiten:** Schnellziele pro Warteschlange (Person, Nummer oder andere Warteschlange), Anruf in eine andere Warteschlange schieben (die angezeigte Wartezeit läuft weiter), Anrufer in die Combox schicken. Überlauf und Ziel ausserhalb der Öffnungszeiten können auch eine andere Warteschlange sein.
+- **Bekannte Nummern:** Die Konsole zeigt, wie oft eine Nummer in den letzten 30 Tagen angerufen hat (gespeichert nur als Hash).
+- **Design:** dunkles oder helles Schema, Akzent- und Kopffarbe, eckige Ecken, eigene Schriften und Logo (Dateien auf derselben SharePoint-Umgebung) in den Web-Part-Eigenschaften; für die Teams-App über die Tenant-Eigenschaft `VermittlungDesign`. Sprache von Hand wählbar (Auto, DE, FR, IT, EN).
 - **Hinweiston:** bei neuen Anrufen und alle 30 Sekunden, solange jemand wartet; im Kopf der Konsole ein- und ausschaltbar.
 - **Tageszahlen:** übernommen, weitergeleitet, Überlauf, aufgelegt, geschlossen, Nachrichten.
 - **Einstellungen in der Konsole** (nur Rolle `Vermittlung.Admin`): Name der Warteschlange, Öffnungszeiten pro Wochentag, Feiertage, Überlauf und Ziel ausserhalb der Öffnungszeiten (Kontakt oder Nummer), Wartemusik, eigene Ansagen hochladen und anhören (WAV, MP3, M4A, OGG, FLAC – der Bot wandelt sie um).
@@ -62,7 +67,7 @@ Weitere Grenzen:
 
 1. Neue App-Registrierung, Name **«Vermittlung»** (der Name muss so lauten, die Konsole fordert ihre Berechtigung unter diesem Namen an), Konten nur in diesem Organisationsverzeichnis.
 2. **Kein Client-Secret anlegen.** Der Bot meldet sich nur mit Zertifikat an (Schritt 2).
-3. API-Scope `access`, die App-Rollen `Vermittlung.Operator` und `Vermittlung.Admin` und die Graph-Berechtigungen `Calls.Initiate.All`, `Calls.JoinGroupCall.All` und `Calls.AccessMedia.All` (für die Combox) setzt `scripts/setup.ps1` (Schritt 4).
+3. API-Scope `access`, die App-Rollen `Vermittlung.Operator` und `Vermittlung.Admin` und die Graph-Berechtigungen `Calls.Initiate.All`, `Calls.JoinGroupCall.All`, `Calls.AccessMedia.All` (Combox) sowie `GroupMember.Read.All` und `User.ReadBasic.All` (Zugriff pro Warteschlange) setzt `scripts/setup.ps1` (Schritt 4).
 4. MFA: Das Token, das SharePoint für die Konsole holt, enthält keinen `amr`-Claim. Der Bot akzeptiert es mit Tenant, Scope und Rolle; die MFA kommt von der Anmeldung am Tenant (Security Defaults oder Conditional Access). Enthält ein Token `amr` ohne MFA-Methode, lehnt der Bot es ab.
 5. App-Logo: unter «Branding & Eigenschaften» `assets/entra-app-logo.png` hochladen (215 × 215 px).
 
@@ -171,6 +176,23 @@ Die Werte in `deploy/.env` sind die Vorgabe (eine Warteschlange für alle Anrufe
 
 Anrufe an ein Konto ohne eigene Warteschlange landen in der Warteschlange mit «Alle übrigen Anrufe».
 
+### Zugriff pro Warteschlange (z. B. Standorte)
+
+- Unter Einstellungen › Warteschlange › Zugriff die Gruppen wählen, die sie bedienen. Ohne Gruppe sehen alle Vermittler die Warteschlange.
+- Unter Einstellungen › Aufsicht die Gruppen, die alle Warteschlangen sehen.
+- Mitgliedschaften werden fünf Minuten zwischengespeichert; nach dem Speichern der Einstellungen sofort neu geprüft.
+- Ziele in andere Warteschlangen heissen `queue:<kennung>` (Schnellziele, Überlauf, ausserhalb der Öffnungszeiten). Ein Anruf wird höchstens dreimal verschoben.
+
+### Design für die Teams-App
+
+In Teams gibt es keine Web-Part-Eigenschaften. Dort gilt die Tenant-Eigenschaft `VermittlungDesign` (JSON), z. B.:
+
+```powershell
+Set-PnPStorageEntity -Key VermittlungDesign -Value '{"scheme":"light","accent":"#0a6fb7","header":"#1a1a1a","square":true,"title":"Telefonzentrale","logoUrl":"/sites/assets/SiteAssets/logo.svg","fontUrl":"/sites/assets/SiteAssets/text.woff2"}'
+```
+
+Felder: `scheme` (`dark`/`light`), `accent`, `header` (#RRGGBB), `square`, `title`, `logoUrl`, `font`, `fontUrl`, `headFont`, `headFontUrl`. Logo und Schriften nur von derselben SharePoint-Umgebung; zu helle oder zu dunkle Akzentfarben werden für die Lesbarkeit angepasst.
+
 ## Konfiguration (`deploy/.env`)
 
 | Variable | Bedeutung |
@@ -233,6 +255,7 @@ Ab 30 Tagen vor Ablauf warnt der Bot täglich im Log, `/health` zeigt die verble
 | `POST` | `/api/calls/{id}/pickup` | an den angemeldeten Vermittler übergeben |
 | `POST` | `/api/calls/{id}/transfer` | `{ "target": "<Benutzer-ID oder +41…>", "label": "…" }` |
 | `POST` | `/api/calls/{id}/hangup` | beenden |
+| `POST` | `/api/calls/{id}/voicemail` | wartenden Anrufer in die Combox schicken |
 | `POST` | `/api/callbacks/{id}/done` | Rückruf als erledigt markieren |
 | `GET` | `/api/callbacks/{id}/audio` | Nachricht der Combox anhören (wird protokolliert) |
 | `GET`, `POST` | `/api/admin/settings` | Einstellungen lesen und speichern (nur `Vermittlung.Admin`) |

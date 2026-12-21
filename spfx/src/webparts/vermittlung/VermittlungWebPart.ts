@@ -1,7 +1,12 @@
 import * as React from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { Version } from '@microsoft/sp-core-library';
-import { type IPropertyPaneConfiguration, PropertyPaneTextField, PropertyPaneToggle } from '@microsoft/sp-property-pane';
+import {
+  type IPropertyPaneConfiguration,
+  PropertyPaneDropdown,
+  PropertyPaneTextField,
+  PropertyPaneToggle
+} from '@microsoft/sp-property-pane';
 import { BaseClientSideWebPart } from '@microsoft/sp-webpart-base';
 import { SPHttpClient } from '@microsoft/sp-http';
 
@@ -10,6 +15,7 @@ import Vermittlung, { type IVermittlungProps } from './components/Vermittlung';
 import { BotService } from './services/BotService';
 import { DirectoryService } from './services/DirectoryService';
 import { setLanguage, t } from './i18n';
+import { buildTheme, type IDesign } from './theme';
 
 export interface IVermittlungWebPartProps {
   /** öffentliche Adresse des Bots, z. B. https://vermittlung.example.ch */
@@ -18,6 +24,17 @@ export interface IVermittlungWebPartProps {
   apiResource: string;
   /** angemeldeten Benutzer oben rechts zeigen (nur SharePoint; fehlt der Wert, gilt ja) */
   showMe?: boolean;
+  /** Design: dark oder light */
+  designScheme?: string;
+  designAccent?: string;
+  designHeader?: string;
+  designSquare?: boolean;
+  designFont?: string;
+  designHeadFont?: string;
+  designFontUrl?: string;
+  designHeadFontUrl?: string;
+  designLogoUrl?: string;
+  designTitle?: string;
 }
 
 export default class VermittlungWebPart extends BaseClientSideWebPart<IVermittlungWebPartProps> {
@@ -69,6 +86,49 @@ export default class VermittlungWebPart extends BaseClientSideWebPart<IVermittlu
     return { bot: new BotService(client, url), directory };
   }
 
+  /**
+   * Design aus den Web-Part-Eigenschaften; fehlen sie (z. B. in der Teams-App), gilt die
+   * Tenant-Eigenschaft «VermittlungDesign» (JSON mit denselben Feldern wie IDesign).
+   */
+  private async design(): Promise<IDesign> {
+    const p = this.properties;
+    const own: IDesign = {
+      scheme: p.designScheme,
+      accent: p.designAccent,
+      header: p.designHeader,
+      square: p.designSquare,
+      font: p.designFont,
+      headFont: p.designHeadFont,
+      fontUrl: p.designFontUrl,
+      headFontUrl: p.designHeadFontUrl,
+      logoUrl: p.designLogoUrl,
+      title: p.designTitle
+    };
+    if (Object.keys(own).some((k) => own[k as keyof IDesign] !== undefined && own[k as keyof IDesign] !== '')) return own;
+    try {
+      const v = JSON.parse((await this.tenantProperty('VermittlungDesign')) || '{}');
+      return v && typeof v === 'object' ? (v as IDesign) : {};
+    } catch {
+      return {};
+    }
+  }
+
+  /** @font-face-Regeln einmal in die Seite setzen */
+  private applyFonts(css: string): void {
+    const id = `vermittlung-fonts-${this.instanceId}`;
+    let el = document.getElementById(id) as HTMLStyleElement | null;
+    if (!css) {
+      el?.remove();
+      return;
+    }
+    if (!el) {
+      el = document.createElement('style');
+      el.id = id;
+      document.head.appendChild(el);
+    }
+    el.textContent = css;
+  }
+
   /** In Teams über Teams öffnen (z. B. Anruf-Link), sonst in einem neuen Fenster */
   private openLink(url: string): void {
     const teams = this.context.sdks.microsoftTeams;
@@ -83,8 +143,10 @@ export default class VermittlungWebPart extends BaseClientSideWebPart<IVermittlu
     if (!this._root) {
       this._root = createRoot(this.domElement);
     }
-    this.services()
-      .then(({ bot, directory, problem }) => {
+    Promise.all([this.services(), this.design()])
+      .then(([{ bot, directory, problem }, design]) => {
+        const theme = buildTheme(design, window.location.origin);
+        this.applyFonts(theme.fontCss);
         const element: React.ReactElement<IVermittlungProps> = React.createElement(Vermittlung, {
           bot,
           directory,
@@ -95,7 +157,10 @@ export default class VermittlungWebPart extends BaseClientSideWebPart<IVermittlu
           showMe: !this.context.sdks.microsoftTeams && this.properties.showMe !== false,
           // in Teams stehen Symbol und Name schon im Kopf von Teams
           showBrand: !this.context.sdks.microsoftTeams,
-          openLink: (url: string) => this.openLink(url)
+          openLink: (url: string) => this.openLink(url),
+          themeVars: theme.vars,
+          brandTitle: theme.title,
+          logoUrl: theme.logoUrl
         });
         this._root?.render(element);
       })
@@ -112,6 +177,7 @@ export default class VermittlungWebPart extends BaseClientSideWebPart<IVermittlu
   }
 
   protected onDispose(): void {
+    this.applyFonts('');
     this._root?.unmount();
     this._root = undefined;
   }
@@ -141,6 +207,28 @@ export default class VermittlungWebPart extends BaseClientSideWebPart<IVermittlu
               groupName: strings.DisplayGroupName,
               groupFields: [
                 PropertyPaneToggle('showMe', { label: strings.ShowMeLabel, checked: this.properties.showMe !== false, onText: strings.On, offText: strings.Off })
+              ]
+            },
+            {
+              groupName: strings.DesignGroupName,
+              groupFields: [
+                PropertyPaneDropdown('designScheme', {
+                  label: strings.DesignSchemeLabel,
+                  options: [
+                    { key: 'dark', text: strings.DesignDark },
+                    { key: 'light', text: strings.DesignLight }
+                  ],
+                  selectedKey: this.properties.designScheme || 'dark'
+                }),
+                PropertyPaneTextField('designAccent', { label: strings.DesignAccentLabel, placeholder: '#f2c14e' }),
+                PropertyPaneTextField('designHeader', { label: strings.DesignHeaderLabel, placeholder: '#1a1f26' }),
+                PropertyPaneToggle('designSquare', { label: strings.DesignSquareLabel, onText: strings.On, offText: strings.Off }),
+                PropertyPaneTextField('designTitle', { label: strings.DesignTitleLabel }),
+                PropertyPaneTextField('designLogoUrl', { label: strings.DesignLogoLabel, placeholder: '/sites/…/SiteAssets/logo.svg' }),
+                PropertyPaneTextField('designFont', { label: strings.DesignFontLabel }),
+                PropertyPaneTextField('designFontUrl', { label: strings.DesignFontUrlLabel, placeholder: '/sites/…/SiteAssets/text.woff2' }),
+                PropertyPaneTextField('designHeadFont', { label: strings.DesignHeadFontLabel }),
+                PropertyPaneTextField('designHeadFontUrl', { label: strings.DesignHeadFontUrlLabel, placeholder: '/sites/…/SiteAssets/titel.woff2' })
               ]
             }
           ]

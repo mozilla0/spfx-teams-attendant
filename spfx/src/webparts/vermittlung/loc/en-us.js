@@ -7,6 +7,19 @@ define([], function () {
     DisplayGroupName: 'Display',
     ShowMeLabel: 'Show signed-in user in the top right',
     On: 'On',
-    Off: 'Off'
+    Off: 'Off',
+    DesignGroupName: 'Design',
+    DesignSchemeLabel: 'Colour scheme',
+    DesignDark: 'Dark',
+    DesignLight: 'Light',
+    DesignAccentLabel: 'Accent colour (#RRGGBB)',
+    DesignHeaderLabel: 'Header colour (#RRGGBB)',
+    DesignSquareLabel: 'Square corners',
+    DesignTitleLabel: 'Title instead of "Vermittlung"',
+    DesignLogoLabel: 'Logo (image on this SharePoint environment)',
+    DesignFontLabel: 'Text font (name)',
+    DesignFontUrlLabel: 'Text font file (woff2, this SharePoint environment)',
+    DesignHeadFontLabel: 'Heading font (name)',
+    DesignHeadFontUrlLabel: 'Heading font file (woff2, this SharePoint environment)'
   };
 });

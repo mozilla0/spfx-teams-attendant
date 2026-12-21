@@ -5,6 +5,10 @@
 //! Feiertage, Überlauf und Verhalten ausserhalb der Öffnungszeiten (Weiterleitung,
 //! Combox oder Auflegen). Die Wartemusik gilt für alle.
 //!
+//! Zugriff: Hat eine Warteschlange Gruppen (Entra ID), sehen und bedienen nur deren
+//! Mitglieder sie. Mitglieder der Aufsichtsgruppen und die Rolle Vermittlung.Admin sehen alle.
+//! Ein Ziel `queue:<kennung>` schiebt einen Anruf in eine andere Warteschlange.
+//!
 //! Die Werte aus der .env sind die Vorgabe (eine Warteschlange). Sobald in der Konsole
 //! gespeichert wird, gilt die Datei settings.json im Datenverzeichnis. Eine Datei im
 //! früheren Format (nur eine Warteschlange) wird beim Laden übernommen.
@@ -27,6 +31,10 @@ pub const LANGUAGES: [&str; 4] = ["de", "fr", "it", "en"];
 pub const MAX_QUEUES: usize = 20;
 /// Höchstzahl Kontaktgruppen in der Konsole
 pub const MAX_CONTACT_GROUPS: usize = 20;
+/// Höchstzahl Gruppen pro Warteschlange bzw. Aufsichtsgruppen
+pub const MAX_GROUPS: usize = 10;
+/// Höchstzahl Schnellziele pro Warteschlange
+pub const MAX_QUICK: usize = 8;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Holiday {
@@ -70,6 +78,15 @@ pub struct QueueSettings {
     /// Ausserhalb der Öffnungszeiten eine Nachricht aufnehmen (hat Vorrang vor `closed`)
     #[serde(default)]
     pub voicemail: bool,
+    /// Nummer zur Anzeige in der Konsole, z. B. «031 000 00 00»
+    #[serde(default)]
+    pub number: String,
+    /// Entra-Gruppen (Objekt-IDs), deren Mitglieder die Warteschlange bedienen; leer = alle
+    #[serde(default)]
+    pub groups: Vec<String>,
+    /// Schnellziele beim Weiterleiten (Benutzer, Nummer oder `queue:<kennung>`)
+    #[serde(default)]
+    pub quick: Vec<TargetSetting>,
 }
 
 /// Chip in der Kontaktliste der Konsole: eine Abteilung oder eine Entra-Gruppe
@@ -111,6 +128,9 @@ pub struct Settings {
     /// Chips der Kontaktliste; leer heisst: die grössten Abteilungen automatisch
     #[serde(default)]
     pub contact_groups: Vec<ContactGroup>,
+    /// Entra-Gruppen, deren Mitglieder alle Warteschlangen sehen (z. B. Geschäftsleitung)
+    #[serde(default)]
+    pub supervisor_groups: Vec<String>,
 }
 
 /// Früheres Format (eine Warteschlange), wird beim Laden übernommen
@@ -175,6 +195,7 @@ pub struct ActiveQueue {
     pub holidays: BTreeSet<NaiveDate>,
     pub overflow: Option<(Target, String)>,
     pub closed: Option<(Target, String)>,
+    pub quick: Vec<(Target, String)>,
 }
 
 /// Geprüfte, direkt nutzbare Form der Einstellungen
@@ -211,7 +232,25 @@ fn target(
     }
 }
 
-fn valid_id(id: &str) -> bool {
+/// Liste von Gruppen-IDs prüfen und vereinheitlichen
+fn groups(list: &[String], code: &'static str, name: &str) -> Result<Vec<String>, Fault> {
+    if list.len() > MAX_GROUPS {
+        return Err(Fault::with(code, &[&name]));
+    }
+    let mut out: Vec<String> = Vec::new();
+    for g in list {
+        let g = g.trim().to_lowercase();
+        if !crate::entra::is_guid(&g) {
+            return Err(Fault::with(code, &[&name]));
+        }
+        if !out.contains(&g) {
+            out.push(g);
+        }
+    }
+    Ok(out)
+}
+
+pub(crate) fn valid_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 30
         && id
@@ -262,6 +301,21 @@ impl QueueSettings {
         }
         let overflow = target(&self.overflow, "settings.overflow_target")?;
         let closed = target(&self.closed, "settings.closed_target")?;
+        self.number = self.number.trim().to_string();
+        if self.number.chars().count() > 30 || self.number.chars().any(char::is_control) {
+            return Err(Fault::with("settings.number", &[&name]));
+        }
+        self.groups = groups(&self.groups, "settings.queue_groups", &name)?;
+        if self.quick.len() > MAX_QUICK {
+            return Err(Fault::with("settings.quick", &[&name]));
+        }
+        let mut quick = Vec::new();
+        for t in &self.quick {
+            match target(&Some(t.clone()), "settings.quick_target")? {
+                Some(x) => quick.push(x),
+                None => return Err(Fault::with("settings.quick_target", &[&""])),
+            }
+        }
         self.name = name;
         Ok(ActiveQueue {
             s: self,
@@ -269,6 +323,7 @@ impl QueueSettings {
             holidays,
             overflow,
             closed,
+            quick,
         })
     }
 }
@@ -282,6 +337,7 @@ impl Settings {
                 target: match t {
                     Target::User(id) => id.clone(),
                     Target::Phone(n) => n.clone(),
+                    Target::Queue(q) => format!("queue:{q}"),
                 },
                 label: String::new(),
             })
@@ -299,9 +355,13 @@ impl Settings {
                 overflow: t(&cfg.overflow_target),
                 closed: t(&cfg.closed_target),
                 voicemail: false,
+                number: String::new(),
+                groups: Vec::new(),
+                quick: Vec::new(),
             }],
             hold_music: cfg.hold_music.trim_start_matches("wartemusik-").to_string(),
             contact_groups: Vec::new(),
+            supervisor_groups: Vec::new(),
         }
     }
 
@@ -324,9 +384,13 @@ impl Settings {
                 overflow: l.overflow,
                 closed: l.closed,
                 voicemail: false,
+                number: String::new(),
+                groups: Vec::new(),
+                quick: Vec::new(),
             }],
             hold_music: l.hold_music,
             contact_groups: Vec::new(),
+            supervisor_groups: Vec::new(),
         })
     }
 
@@ -348,6 +412,22 @@ impl Settings {
             }
             queues.push(a);
         }
+        // Ziele in andere Warteschlangen: Kennung muss es geben, nicht die eigene
+        for q in &queues {
+            let all = q
+                .overflow
+                .iter()
+                .chain(q.closed.iter())
+                .chain(q.quick.iter());
+            for (t, _) in all {
+                if let Target::Queue(id) = t {
+                    if *id == q.s.id || !ids.contains(id) {
+                        return Err(Fault::with("settings.queue_target", &[&q.s.name, id]));
+                    }
+                }
+            }
+        }
+        let supervisor_groups = groups(&self.supervisor_groups, "settings.supervisor_groups", "")?;
         let hold_prompt = match self.hold_music.as_str() {
             "klavier" => "wartemusik-klavier",
             "arpeggio" => "wartemusik-arpeggio",
@@ -370,6 +450,7 @@ impl Settings {
         let mut settings = self;
         settings.queues = queues.iter().map(|q| q.s.clone()).collect();
         settings.contact_groups = contact_groups;
+        settings.supervisor_groups = supervisor_groups;
         Ok(Active {
             settings,
             queues,
@@ -388,6 +469,26 @@ impl ActiveQueue {
             return false;
         }
         self.hours.is_open(now)
+    }
+
+    /// Nächster Wechsel zwischen offen und geschlossen (Unix-Sekunden), höchstens 8 Tage voraus
+    pub fn next_change<T: TimeZone>(&self, now: &chrono::DateTime<T>) -> Option<i64>
+    where
+        chrono::DateTime<T>: Datelike + chrono::Timelike,
+    {
+        if self.s.always_open && self.holidays.is_empty() {
+            return None;
+        }
+        use chrono::Timelike;
+        let open = self.is_open(now);
+        let mut t = now.clone() + chrono::Duration::seconds(60 - now.second() as i64);
+        for _ in 0..(8 * 24 * 60) {
+            if self.is_open(&t) != open {
+                return Some(t.timestamp());
+            }
+            t += chrono::Duration::minutes(1);
+        }
+        None
     }
 
     /// Vorgabesprache
@@ -468,6 +569,9 @@ mod tests {
             }),
             closed: None,
             voicemail: false,
+            number: String::new(),
+            groups: Vec::new(),
+            quick: Vec::new(),
         }
     }
 
@@ -476,7 +580,93 @@ mod tests {
             queues: vec![queue("zentrale", "")],
             hold_music: "klavier".into(),
             contact_groups: Vec::new(),
+            supervisor_groups: Vec::new(),
         }
+    }
+
+    #[test]
+    fn groups_quick_and_queue_targets() {
+        let mut s = base();
+        let mut b = queue("bern", RA);
+        b.groups = vec![RA.to_uppercase(), RA.into()];
+        b.number = " 031 000 00 00 ".into();
+        b.quick = vec![
+            TargetSetting {
+                target: "queue:zentrale".into(),
+                label: "Zentrale".into(),
+            },
+            TargetSetting {
+                target: "+41 31 000 00 01".into(),
+                label: "".into(),
+            },
+        ];
+        b.overflow = Some(TargetSetting {
+            target: "queue:zentrale".into(),
+            label: "".into(),
+        });
+        s.queues.push(b);
+        s.supervisor_groups = vec![RA.into()];
+        let a = s.clone().activate().unwrap();
+        let q = a.queue("bern").unwrap();
+        assert_eq!(q.s.groups, vec![RA.to_string()]);
+        assert_eq!(q.s.number, "031 000 00 00");
+        assert_eq!(q.quick.len(), 2);
+        assert_eq!(
+            q.overflow.as_ref().unwrap().0,
+            Target::Queue("zentrale".into())
+        );
+
+        let mut bad = s.clone();
+        bad.queues[1].overflow = Some(TargetSetting {
+            target: "queue:bern".into(),
+            label: "".into(),
+        });
+        assert_eq!(bad.activate().unwrap_err().code, "settings.queue_target");
+        let mut bad = s.clone();
+        bad.queues[1].quick[0].target = "queue:fehlt".into();
+        assert_eq!(bad.activate().unwrap_err().code, "settings.queue_target");
+        let mut bad = s.clone();
+        bad.queues[1].groups = vec!["kein-guid".into()];
+        assert_eq!(bad.activate().unwrap_err().code, "settings.queue_groups");
+        let mut bad = s.clone();
+        bad.supervisor_groups = vec!["x".into()];
+        assert_eq!(
+            bad.activate().unwrap_err().code,
+            "settings.supervisor_groups"
+        );
+        let mut bad = s;
+        bad.queues[1].quick = (0..9)
+            .map(|_| TargetSetting {
+                target: "+41310000001".into(),
+                label: "".into(),
+            })
+            .collect();
+        assert_eq!(bad.activate().unwrap_err().code, "settings.quick");
+    }
+
+    #[test]
+    fn next_change_of_hours() {
+        let a = base().activate().unwrap();
+        let q = &a.queues[0];
+        let tz: Tz = "Europe/Zurich".parse().unwrap();
+        // Montag, 21.12.2026, 10:00 → offen bis 17:00
+        let mon = tz.with_ymd_and_hms(2026, 12, 21, 10, 0, 0).unwrap();
+        let next = q.next_change(&mon).unwrap();
+        assert_eq!(
+            next,
+            tz.with_ymd_and_hms(2026, 12, 21, 17, 0, 0)
+                .unwrap()
+                .timestamp()
+        );
+        // Freitag, 25.12.2026 ist Feiertag → geschlossen bis Montag 08:00
+        let fri = tz.with_ymd_and_hms(2026, 12, 25, 9, 0, 0).unwrap();
+        let next = q.next_change(&fri).unwrap();
+        assert_eq!(
+            next,
+            tz.with_ymd_and_hms(2026, 12, 28, 8, 0, 0)
+                .unwrap()
+                .timestamp()
+        );
     }
 
     fn group(kind: &str, value: &str, label: &str) -> ContactGroup {
