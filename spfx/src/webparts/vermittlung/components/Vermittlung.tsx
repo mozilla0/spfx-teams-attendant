@@ -2,6 +2,7 @@ import * as React from 'react';
 import styles from './Vermittlung.module.scss';
 import type { BotService, ICall, ICallback, IContactGroup, IQueue, IState } from '../services/BotService';
 import { RELEASES } from '../changelog.generated';
+import { ServerClock } from '../services/ServerClock';
 import { Chime } from '../services/Chime';
 import Einstellungen from './Einstellungen';
 import Fehlergrenze from './Fehlergrenze';
@@ -125,7 +126,7 @@ function initials(name: string): string {
 const Vermittlung: React.FC<IVermittlungProps> = (props) => {
   const { bot, directory } = props;
   const [state, setState] = React.useState<IState | undefined>();
-  const [offset, setOffset] = React.useState(0);
+  const botClock = React.useRef(new ServerClock());
   const [, setTick] = React.useState(0);
   const [error, setError] = React.useState<string | undefined>(props.problem);
   const [notice, setNotice] = React.useState<string | undefined>();
@@ -252,8 +253,8 @@ const Vermittlung: React.FC<IVermittlungProps> = (props) => {
       try {
         const s = await bot.state();
         if (stop) return;
+        botClock.current.sync(s.now, Date.now() / 1000);
         setState(s);
-        setOffset(Date.now() / 1000 - s.now);
         setError(undefined);
       } catch (e) {
         if (!stop) setError((e as Error).message);
@@ -264,11 +265,17 @@ const Vermittlung: React.FC<IVermittlungProps> = (props) => {
     };
     kick();
     const iv = window.setInterval(kick, 2000);
-    const t = window.setInterval(() => setTick((x) => x + 1), 1000);
+    // Anzeige genau zum Sekundenwechsel des Bots erneuern, damit keine Sekunde ausfällt
+    let t = 0;
+    const beat = (): void => {
+      setTick((x) => x + 1);
+      t = window.setTimeout(beat, botClock.current.untilNextSecond(Date.now() / 1000));
+    };
+    beat();
     return () => {
       stop = true;
       window.clearInterval(iv);
-      window.clearInterval(t);
+      window.clearTimeout(t);
     };
   }, [bot]);
 
@@ -422,7 +429,9 @@ const Vermittlung: React.FC<IVermittlungProps> = (props) => {
   const calls = (state?.calls || []).filter((c) => !queueFilter || c.queue === queueFilter);
   const callbacks = (state?.callbacks || []).filter((c) => !queueFilter || c.queue === queueFilter);
   const call: ICall | undefined = calls.find((c) => c.id === selectedCall) || calls.find((c) => c.phase === 'waiting');
-  const now = Date.now() / 1000 - offset;
+  const now = botClock.current.now(Date.now() / 1000);
+  // selbst rechnen: Der Wert des Bots kommt nur alle 2 Sekunden
+  const longestWait = (state?.calls || []).reduce((m, c) => (c.phase === 'waiting' ? Math.max(m, now - c.arrived) : m), 0);
 
   const toggleFavorite = (id: string): void => {
     const next = new Set(favorites);
@@ -597,7 +606,7 @@ const Vermittlung: React.FC<IVermittlungProps> = (props) => {
               {t('kpiWaiting')} <strong className={styles.gold}>{state.waiting}</strong>
             </div>
             <div>
-              {t('kpiLongest')} <strong>{duration(state.longest_wait)}</strong>
+              {t('kpiLongest')} <strong>{duration(longestWait)}</strong>
             </div>
             <div>
               {t('kpiAnswered')} <strong>{(focus && multi && focus.stats ? focus.stats : state.stats).answered ?? 0}</strong>

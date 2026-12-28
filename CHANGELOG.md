@@ -2,6 +2,12 @@
 
 Alle nennenswerten Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.11.1] – 2026-12-28
+
+### Behoben
+
+- Die Wartezeit in der Konsole zählt ruhig im Sekundentakt. Bisher sprang sie bei jeder Abfrage des Bots vor und zurück, und die längste Wartezeit zählte in Zweierschritten.
+
 ## [0.11.0] – 2026-12-28
 
 ### Neu
