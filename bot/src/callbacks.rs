@@ -35,6 +35,9 @@ pub struct Callback {
     /// Wartezeit vor dem Auflegen in Sekunden
     #[serde(default)]
     pub waited: i64,
+    /// an dieses Ziel übergeben (z. B. Voicemail eines Teams-Benutzers)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub forwarded: Option<String>,
     /// Länge der Nachricht in Sekunden
     #[serde(default)]
     pub seconds: Option<f64>,
@@ -114,11 +117,43 @@ impl Store {
             queue: queue.to_string(),
             kind,
             waited,
+            forwarded: None,
             seconds,
             done: false,
             done_by: None,
             done_at: None,
         };
+        self.push(entry).await;
+        id
+    }
+
+    /// Anrufer, der nach der Wartezeit an eine Teams-Voicemail ging
+    pub async fn add_forwarded(
+        &self,
+        number: &str,
+        name: Option<String>,
+        queue: &str,
+        waited: i64,
+        to: &str,
+    ) {
+        self.push(Callback {
+            id: uuid::Uuid::new_v4().to_string(),
+            time: Utc::now().timestamp(),
+            number: number.to_string(),
+            name,
+            queue: queue.to_string(),
+            kind: Kind::Abandoned,
+            waited,
+            forwarded: Some(to.to_string()),
+            seconds: None,
+            done: false,
+            done_by: None,
+            done_at: None,
+        })
+        .await;
+    }
+
+    async fn push(&self, entry: Callback) {
         let mut items = self.items.lock().await;
         items.push(entry);
         let excess = items.len().saturating_sub(MAX_ENTRIES);
@@ -127,7 +162,6 @@ impl Store {
             self.remove_audio(&removed).await;
         }
         self.save(&items).await;
-        id
     }
 
     /// Als erledigt markieren
@@ -250,6 +284,13 @@ mod tests {
         assert!(s2.get(&a).await.is_none());
         assert!(!s2.audio_path(&b).unwrap().exists());
         assert!(s.audio_path("../../etc/passwd").is_none());
+        s2.add_forwarded("+41790000001", None, "zentrale", 60, "Voicemail: Anna")
+            .await;
+        let s3 = Store::load(dir.to_str().unwrap());
+        assert_eq!(
+            s3.open().await[0].forwarded.as_deref(),
+            Some("Voicemail: Anna")
+        );
         std::fs::remove_dir_all(dir).ok();
     }
 }

@@ -75,6 +75,8 @@ export interface ICallback {
   queue: string;
   kind: 'abandoned' | 'voicemail';
   waited: number;
+  /** an dieses Ziel übergeben (Voicemail eines Teams-Benutzers) */
+  forwarded?: string;
   seconds?: number;
 }
 

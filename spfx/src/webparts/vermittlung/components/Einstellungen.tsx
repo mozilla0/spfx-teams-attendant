@@ -33,6 +33,8 @@ const PROMPT_KEYS: Record<string, Key> = {
 
 const NONE = '';
 const NUMBER = '__nummer';
+const COMBOX = 'combox';
+const VOICEMAIL = 'voicemail:';
 const MANUAL = '__manuell';
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -44,17 +46,22 @@ interface ITargetProps {
   contacts: IContact[];
   /** andere Warteschlangen als Ziel (queue:<kennung>) */
   queues?: { id: string; name: string }[];
+  /** Combox und Teams-Voicemail anbieten */
+  voicemail?: boolean;
   onChange: (v: ITargetSetting | undefined) => void;
 }
 
-/** Ziel wählen: nichts, ein Kontakt, eine andere Warteschlange oder eine Nummer */
+/** Ziel wählen: nichts, ein Kontakt, eine andere Warteschlange, eine Nummer, Combox oder Voicemail */
 const TargetPicker: React.FC<ITargetProps> = (p) => {
   const cur = p.value?.target || '';
   const isNumber = cur.startsWith('+') || cur.startsWith('00');
   const known = p.contacts.some((c) => c.id === cur) || cur.startsWith('queue:');
+  const isVoicemail = cur.startsWith(VOICEMAIL);
+  const person = isVoicemail ? cur.slice(VOICEMAIL.length) : '';
+  const isBox = !!p.voicemail && (cur === COMBOX || isVoicemail);
   const [numberMode, setNumberMode] = React.useState(isNumber);
   React.useEffect(() => setNumberMode(isNumber), [p.id]);
-  const selected = numberMode ? NUMBER : cur ? cur : NONE;
+  const selected = numberMode ? NUMBER : isVoicemail ? VOICEMAIL : cur ? cur : NONE;
   return (
     <div className={styles.field}>
       <label htmlFor={p.id}>{p.label}</label>
@@ -70,6 +77,12 @@ const TargetPicker: React.FC<ITargetProps> = (p) => {
             } else if (v === NONE) {
               setNumberMode(false);
               p.onChange(undefined);
+            } else if (v === COMBOX) {
+              setNumberMode(false);
+              p.onChange({ target: COMBOX, label: t('comboxOption') });
+            } else if (v === VOICEMAIL) {
+              setNumberMode(false);
+              p.onChange({ target: VOICEMAIL, label: '' });
             } else if (v.startsWith('queue:')) {
               setNumberMode(false);
               const q = (p.queues || []).find((x) => `queue:${x.id}` === v);
@@ -83,7 +96,9 @@ const TargetPicker: React.FC<ITargetProps> = (p) => {
         >
           <option value={NONE}>{p.emptyText}</option>
           <option value={NUMBER}>{t('phoneNumberOption')}</option>
-          {!known && cur && !isNumber && <option value={cur}>{p.value?.label || cur}</option>}
+          {p.voicemail && <option value={COMBOX}>{t('comboxOption')}</option>}
+          {p.voicemail && <option value={VOICEMAIL}>{t('voicemailOption')}</option>}
+          {!known && cur && !isNumber && !isBox && <option value={cur}>{p.value?.label || cur}</option>}
           {(p.queues || []).length > 0 && (
             <optgroup label={t('queuesTitle')}>
               {(p.queues || []).map((q) => (
@@ -100,6 +115,27 @@ const TargetPicker: React.FC<ITargetProps> = (p) => {
             </option>
           ))}
         </select>
+        {isVoicemail && (
+          <select
+            aria-label={t('voicemailPerson')}
+            value={person}
+            onChange={(e) => {
+              const c = p.contacts.find((x) => x.id === e.target.value);
+              p.onChange({ target: VOICEMAIL + e.target.value, label: c ? t('voicemailOf', c.name) : '' });
+            }}
+          >
+            <option value="">{t('voicemailPerson')}</option>
+            {person && !p.contacts.some((c) => c.id === person) && (
+              <option value={person}>{p.value?.label || person}</option>
+            )}
+            {p.contacts.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+                {c.department ? ` – ${c.department}` : ''}
+              </option>
+            ))}
+          </select>
+        )}
         {numberMode && (
           <input
             aria-label={t('numberOf', p.label)}
@@ -442,6 +478,7 @@ const Einstellungen: React.FC<IEinstellungenProps> = ({ bot, contacts, directory
             value={q.overflow}
             contacts={contacts}
             queues={others}
+            voicemail
             onChange={(v) => updateQueue({ overflow: v })}
           />
         </div>

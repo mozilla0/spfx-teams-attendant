@@ -35,12 +35,12 @@ Anrufer ──► Nummer am Ressourcenkonto ──► Bot (dieses Repo, bot/)
 - **Warteschlange:** Begrüssung, danach Wartemusik in Schleife. Die Konsole zeigt Nummer, Name (aus dem Verzeichnis, falls bekannt), Inland/Ausland und Wartezeit.
 - **Annehmen:** Der Anruf klingelt im Teams des Vermittlers. Halten, Rückfrage und Weiterleiten erledigt er danach direkt im Teams-Gespräch.
 - **Direkt weiterleiten** aus der Warteschlange an einen Kontakt (Teams) oder eine Telefonnummer, **Beenden**.
-- **Überlauf** nach einstellbarer Wartezeit an einen Benutzer oder eine Nummer.
+- **Überlauf** nach einstellbarer Wartezeit an einen Benutzer, eine Nummer, die Combox des Bots oder direkt in die Voicemail eines Teams-Benutzers (Graph-Beta; scheitert die Übergabe, übernimmt die Combox).
 - **Öffnungszeiten:** ausserhalb Ansage, danach Weiterleitung (z. B. Voicemail-Nummer) oder Auflegen.
 - **Kontakte:** Suche, Favoriten, Präsenz aus Teams, belegte Zeiten von heute. Filter-Chips nach Abteilung oder Entra-Gruppe bzw. Team, festgelegt unter Einstellungen › Kontaktgruppen (ohne Eintrag: die fünf grössten Abteilungen).
 - **Mehrere Warteschlangen:** pro Ressourcenkonto (Nummer) eine eigene Warteschlange mit Sprachen, Öffnungszeiten, Feiertagen, Überlauf und Verhalten ausserhalb der Öffnungszeiten, z. B. eine pro Filiale. Die Konsole zeigt alle zusammen oder gefiltert.
 - **Sprachmenü:** Hat eine Warteschlange mehrere Sprachen, wählt der Anrufer mit einer Taste («Für Deutsch drücken Sie die Eins …»). Ohne Taste gilt nach 20 Sekunden die erste Sprache.
-- **Combox:** Ausserhalb der Öffnungszeiten kann der Anrufer eine Nachricht hinterlassen (bis 2 Minuten, Ende mit # oder Stille).
+- **Combox:** Ausserhalb der Öffnungszeiten oder als Überlauf kann der Anrufer eine Nachricht hinterlassen (bis 2 Minuten, Ende mit # oder Stille).
 - **Rückrufliste** (eigener Tab): Anrufer, die in der Warteschlange aufgelegt haben, und Nachrichten der Combox. Anhören, mit einem Klick in Teams zurückrufen, als erledigt markieren. Wird der Anrufer später verbunden, erledigt sich der Eintrag selbst. Einträge und Nachrichten werden nach 30 Tagen gelöscht.
 - **Zugriff pro Warteschlange:** Jede Warteschlange kann Entra-Gruppen haben; nur deren Mitglieder sehen ihre Anrufe, Rückrufe und Tageszahlen und dürfen sie bedienen. Aufsichtsgruppen (z. B. die Geschäftsleitung) und die Rolle `Vermittlung.Admin` sehen alle. Der Bot prüft die Mitgliedschaft (auch verschachtelt) und lehnt Aktionen auf fremde Warteschlangen ab.
 - **Statusleiste:** Ist eine Warteschlange gewählt (oder nur eine sichtbar): geöffnet bis bzw. geschlossen ab, Nummer, Überlauf und wie viele im Team frei sind.
@@ -203,7 +203,7 @@ Felder: `scheme` (`dark`/`light`), `accent`, `header` (#RRGGBB), `square`, `titl
 | `QUEUE_NAME` | Name der Warteschlange in der Konsole |
 | `OPENING_HOURS` | z. B. `Mo-Fr 08:00-12:00,13:30-17:00; Sa 09:00-11:30`, leer = immer offen |
 | `TIMEZONE` | Standard `Europe/Zurich` |
-| `OVERFLOW_SECONDS`, `OVERFLOW_TARGET` | Überlauf nach Sekunden (15–3600) an Benutzer-ID oder `+41…`; Ziel leer = aus |
+| `OVERFLOW_SECONDS`, `OVERFLOW_TARGET` | Überlauf nach Sekunden (15–3600) an Benutzer-ID, `+41…`, `combox` oder `voicemail:<Benutzer-ID>`; Ziel leer = aus |
 | `CLOSED_TARGET` | Ziel ausserhalb der Öffnungszeiten, leer = nach der Ansage auflegen |
 | `HOLD_MUSIC` | `klavier`, `arpeggio` oder `eigene` |
 | `LANGUAGE`, `REGION` | Vorgabe für die Sprache der Ansagen (`de-CH` → Deutsch, `fr-CH`, `it-CH`, `en-…`) und Region für Weiterleitungen an Nummern, Standard `de-CH` / `CH`; die Sprache lässt sich in den Einstellungen ändern |

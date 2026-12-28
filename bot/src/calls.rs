@@ -10,6 +10,8 @@
 //! 4. Ausserhalb der Öffnungszeiten: Ansage, danach Weiterleitung, Combox oder Auflegen.
 //! 5. Wartet ein Anruf länger als die Überlaufzeit, wird er an das Überlaufziel weitergeleitet.
 //! 6. Legt ein Anrufer in der Warteschlange auf, kommt er auf die Rückrufliste.
+//!    Überlaufziele sind auch die eigene Combox (`combox`) und die Voicemail eines
+//!    Teams-Benutzers (`voicemail:<objekt-id>`); scheitert diese, übernimmt die Combox.
 //! 7. Ein Ziel `queue:<kennung>` schiebt den Anruf in eine andere Warteschlange; die
 //!    Wartezeit für den Überlauf beginnt dort neu, die angezeigte Wartezeit läuft weiter.
 //!
@@ -32,6 +34,10 @@ use crate::history::History;
 use crate::settings::{language_id, prompt_name, valid_id, Active};
 
 const GRAPH: &str = "https://graph.microsoft.com/v1.0";
+/// `endpointType` (Voicemail als Ziel) gibt es nur in der Beta
+const GRAPH_BETA: &str = "https://graph.microsoft.com/beta";
+/// So lange warten wir nach dem Auflegen in der Combox noch auf die Aufnahme
+const RECORDING_GRACE: i64 = 30;
 
 /// Nach so vielen Sekunden ohne Ergebnis gilt eine Weiterleitung als gescheitert.
 pub const TRANSFER_TIMEOUT: i64 = 60;
@@ -53,6 +59,10 @@ pub enum Target {
     Phone(String),
     /// andere Warteschlange (Kennung)
     Queue(String),
+    /// Voicemail eines Teams-Benutzers (Objekt-ID), ohne dass es bei ihm klingelt
+    Voicemail(String),
+    /// eigene Combox des Bots
+    Combox,
 }
 
 impl Target {
@@ -61,6 +71,16 @@ impl Target {
         if let Some(id) = s.strip_prefix("queue:") {
             return if valid_id(id) {
                 Ok(Target::Queue(id.to_string()))
+            } else {
+                Err(Fault::with("target.invalid", &[&s]))
+            };
+        }
+        if s == "combox" {
+            return Ok(Target::Combox);
+        }
+        if let Some(id) = s.strip_prefix("voicemail:") {
+            return if is_guid(id) {
+                Ok(Target::Voicemail(id.to_lowercase()))
             } else {
                 Err(Fault::with("target.invalid", &[&s]))
             };
@@ -99,7 +119,7 @@ pub enum Phase {
     Transferring,
     /// ausserhalb der Öffnungszeiten, Ansage läuft
     Closed,
-    /// ausserhalb der Öffnungszeiten, Combox nimmt auf
+    /// Combox nimmt auf
     Voicemail,
 }
 
@@ -139,6 +159,49 @@ pub struct Call {
     /// so oft in eine andere Warteschlange verschoben
     #[serde(skip)]
     hops: u8,
+    /// laufende Übergabe an die Voicemail eines Teams-Benutzers (Anzeige des Ziels)
+    #[serde(skip)]
+    voicemail_of: Option<String>,
+    /// Übergabe an die Teams-Voicemail ist gescheitert: Überlauf geht in die eigene Combox
+    #[serde(skip)]
+    voicemail_failed: bool,
+    /// Ergebnis der Aufnahme ist verarbeitet
+    #[serde(skip)]
+    recorded: bool,
+}
+
+impl Call {
+    /// Weiterleitung nicht zustande gekommen: zurück in die Warteschlange
+    fn back_to_waiting(&mut self) {
+        self.phase = Phase::Waiting;
+        self.transfer_to = None;
+        self.transfer_since = None;
+        if self.voicemail_of.take().is_some() {
+            self.voicemail_failed = true;
+        }
+    }
+
+    /// Was nach dem Ende des Gesprächs zu tun ist
+    fn ending(&self) -> Ending {
+        match self.phase {
+            Phase::Waiting | Phase::Menu if !self.closed => Ending::Missed,
+            Phase::Transferring if self.voicemail_of.is_some() => Ending::ToVoicemail,
+            Phase::Voicemail if !self.recorded => Ending::AwaitRecording,
+            _ => Ending::Nothing,
+        }
+    }
+}
+
+#[derive(Debug, PartialEq)]
+enum Ending {
+    /// verbunden oder schon verarbeitet
+    Nothing,
+    /// in der Warteschlange aufgelegt
+    Missed,
+    /// an die Voicemail eines Teams-Benutzers übergeben
+    ToVoicemail,
+    /// in der Combox aufgelegt, die Aufnahme kann noch kommen
+    AwaitRecording,
 }
 
 /// Hinweis zu einem Anruf in der Warteschlange
@@ -263,6 +326,8 @@ pub struct Hub {
     entra: Arc<Entra>,
     http: reqwest::Client,
     calls: Mutex<HashMap<String, Call>>,
+    /// in der Combox aufgelegt, Aufnahme noch ausstehend (mit Zeitpunkt)
+    ended: Mutex<HashMap<String, (Call, i64)>>,
     stats: Mutex<Daily>,
     history: History,
     /// geprüfte Gruppenmitgliedschaften: Benutzer → (Zeitpunkt, Gruppen)
@@ -335,6 +400,7 @@ impl Hub {
                 .build()
                 .expect("HTTP-Client"),
             calls: Mutex::new(HashMap::new()),
+            ended: Mutex::new(HashMap::new()),
             stats: Mutex::new(Daily {
                 day: today,
                 per: HashMap::new(),
@@ -433,10 +499,20 @@ impl Hub {
         path: &str,
         body: Option<Value>,
     ) -> Result<(), String> {
+        self.graph_at(GRAPH, method, path, body).await
+    }
+
+    async fn graph_at(
+        &self,
+        base: &str,
+        method: reqwest::Method,
+        path: &str,
+        body: Option<Value>,
+    ) -> Result<(), String> {
         let token = self.entra.graph_token().await?;
         let mut req = self
             .http
-            .request(method, format!("{GRAPH}{path}"))
+            .request(method, format!("{base}{path}"))
             .bearer_auth(token);
         if let Some(b) = body {
             req = req.json(&b);
@@ -578,7 +654,7 @@ impl Hub {
         // laufende Ansage abbrechen, Fehler sind hier unkritisch
         self.cancel_media(id).await;
         let identity = match target {
-            Target::User(oid) => json!({
+            Target::User(oid) | Target::Voicemail(oid) => json!({
                 "@odata.type": "#microsoft.graph.identitySet",
                 "user": { "@odata.type": "#microsoft.graph.identity", "id": oid, "tenantId": self.entra.tenant_id }
             }),
@@ -586,7 +662,9 @@ impl Hub {
                 "@odata.type": "#microsoft.graph.identitySet",
                 "phone": { "@odata.type": "#microsoft.graph.identity", "id": n }
             }),
-            Target::Queue(_) => return Err("Warteschlange ist kein Graph-Ziel".into()),
+            Target::Queue(_) | Target::Combox => {
+                return Err("Warteschlange und Combox sind keine Graph-Ziele".into())
+            }
         };
         let mut info = json!({
             "@odata.type": "#microsoft.graph.invitationParticipantInfo",
@@ -596,11 +674,18 @@ impl Hub {
             info["languageId"] = json!(language_id(lang));
             info["region"] = json!(self.cfg.region);
         }
+        let base = if matches!(target, Target::Voicemail(_)) {
+            info["endpointType"] = json!("voicemail");
+            GRAPH_BETA
+        } else {
+            GRAPH
+        };
         let body = json!({
             "transferTarget": info,
             "clientContext": uuid::Uuid::new_v4().to_string(),
         });
-        self.graph(
+        self.graph_at(
+            base,
             reqwest::Method::POST,
             &format!("/communications/calls/{id}/transfer"),
             Some(body),
@@ -648,14 +733,26 @@ impl Hub {
             if let Some(c) = gone {
                 let reason = data["resultInfo"]["message"].as_str().unwrap_or("");
                 tracing::info!("Gespräch {id} beendet ({:?}) {reason}", c.phase);
-                if matches!(c.phase, Phase::Waiting | Phase::Menu) && !c.closed {
-                    self.count(&c.queue, |s| s.abandoned += 1).await;
-                    if !c.number.is_empty() {
-                        let waited = Utc::now().timestamp() - c.arrived;
-                        self.callbacks
-                            .add(&c.number, c.name, &c.queue, Kind::Abandoned, waited, None)
-                            .await;
+                let now = Utc::now().timestamp();
+                match c.ending() {
+                    Ending::Missed => self.missed(&c, now).await,
+                    Ending::ToVoicemail => {
+                        if !c.number.is_empty() {
+                            self.callbacks
+                                .add_forwarded(
+                                    &c.number,
+                                    c.name.clone(),
+                                    &c.queue,
+                                    now - c.arrived,
+                                    c.voicemail_of.as_deref().unwrap_or_default(),
+                                )
+                                .await;
+                        }
                     }
+                    Ending::AwaitRecording => {
+                        self.ended.lock().await.insert(id.to_string(), (c, now));
+                    }
+                    Ending::Nothing => {}
                 }
             }
             return;
@@ -724,6 +821,9 @@ impl Hub {
                 menu_since: None,
                 queued: Utc::now().timestamp(),
                 hops: 0,
+                voicemail_of: None,
+                voicemail_failed: false,
+                recorded: false,
             },
         );
         if !open {
@@ -752,8 +852,7 @@ impl Hub {
                     data["resultInfo"]["subcode"]
                 );
                 c.error = Some(transfer_hint(&c.transfer_to.take().unwrap_or_default()));
-                c.transfer_since = None;
-                c.phase = Phase::Waiting;
+                c.back_to_waiting();
             }
             let first = !c.greeted;
             c.greeted = true;
@@ -868,9 +967,28 @@ impl Hub {
 
     /// Combox fertig: Aufnahme holen, auf die Rückrufliste setzen, auflegen
     async fn on_recorded(self: &Arc<Self>, id: &str, data: &Value) {
-        let Some(c) = self.calls.lock().await.get(id).cloned() else {
-            return;
+        // auch nach dem Auflegen: Die Aufnahme kann nach dem Gesprächsende gemeldet werden
+        let live = {
+            let mut calls = self.calls.lock().await;
+            match calls.get_mut(id) {
+                // inzwischen übernommen oder schon verarbeitet
+                Some(c) if c.phase != Phase::Voicemail || c.recorded => return,
+                Some(c) => {
+                    c.recorded = true;
+                    Some(c.clone())
+                }
+                None => None,
+            }
         };
+        let hung_up = live.is_none();
+        let c = match live {
+            Some(c) => c,
+            None => match self.ended.lock().await.remove(id) {
+                Some((c, _)) => c,
+                None => return,
+            },
+        };
+        let mut saved = false;
         let location = data["recordingLocation"].as_str().unwrap_or_default();
         let token = data["recordingAccessToken"].as_str().unwrap_or_default();
         if !location.is_empty() {
@@ -878,6 +996,7 @@ impl Hub {
                 Ok(audio) => {
                     let secs = callbacks::wav_length(&audio);
                     if secs >= 1.0 || audio.len() > 16_000 {
+                        saved = true;
                         self.count(&c.queue, |s| s.voicemail += 1).await;
                         self.callbacks
                             .add(
@@ -895,7 +1014,30 @@ impl Hub {
                 Err(e) => tracing::warn!("Combox {id}: {e}"),
             }
         }
-        let _ = self.hangup_graph(id).await;
+        // hat gewartet und keine Nachricht hinterlassen: trotzdem zurückrufen
+        if !saved && !c.closed {
+            self.missed(&c, Utc::now().timestamp()).await;
+        }
+        if !hung_up {
+            let _ = self.hangup_graph(id).await;
+        }
+    }
+
+    /// Anrufer hat gewartet und wurde nicht verbunden: zählen und auf die Rückrufliste
+    async fn missed(&self, c: &Call, end: i64) {
+        self.count(&c.queue, |s| s.abandoned += 1).await;
+        if !c.number.is_empty() {
+            self.callbacks
+                .add(
+                    &c.number,
+                    c.name.clone(),
+                    &c.queue,
+                    Kind::Abandoned,
+                    end - c.arrived,
+                    None,
+                )
+                .await;
+        }
     }
 
     async fn count(&self, queue: &str, f: impl FnOnce(&mut Stats)) {
@@ -959,6 +1101,7 @@ impl Hub {
             c.error = None;
             c.transfer_to = None;
             c.transfer_since = None;
+            c.voicemail_failed = false;
             if !q.s.languages.contains(&c.language) {
                 c.language = q.language().to_string();
             }
@@ -998,6 +1141,9 @@ impl Hub {
         if let Target::Queue(q) = &target {
             return self.requeue(id, q).await;
         }
+        if target == Target::Combox {
+            return self.to_voicemail(id).await;
+        }
         let lang = {
             let mut calls = self.calls.lock().await;
             let c = calls.get_mut(id).ok_or(Fault::new("call.gone"))?;
@@ -1009,6 +1155,7 @@ impl Hub {
             }
             c.phase = Phase::Transferring;
             c.transfer_to = Some(label.to_string());
+            c.voicemail_of = matches!(target, Target::Voicemail(_)).then(|| label.to_string());
             c.transfer_since = Some(Utc::now().timestamp());
             c.error = None;
             c.language.clone()
@@ -1018,9 +1165,7 @@ impl Hub {
             let e = Fault::with("call.graph", &[&e]);
             let mut calls = self.calls.lock().await;
             if let Some(c) = calls.get_mut(id) {
-                c.phase = Phase::Waiting;
-                c.transfer_to = None;
-                c.transfer_since = None;
+                c.back_to_waiting();
                 c.error = Some(Note {
                     code: e.code.into(),
                     target: label.to_string(),
@@ -1067,6 +1212,9 @@ impl Hub {
         let number = self.number_of(id).await;
         let queue = self.queue_of(id).await.unwrap_or_default();
         let to_queue = matches!(target, Target::Queue(_));
+        if target == Target::Combox {
+            return self.to_voicemail(id).await;
+        }
         self.transfer(id, target, label).await?;
         self.count(&queue, |s| s.transferred += 1).await;
         // in eine andere Warteschlange: der Anrufer ist noch nicht verbunden
@@ -1127,8 +1275,7 @@ impl Hub {
                         c.id
                     );
                     c.error = Some(transfer_hint(&target));
-                    c.transfer_since = None;
-                    c.phase = Phase::Waiting;
+                    c.back_to_waiting();
                     c.id.clone()
                 })
                 .collect();
@@ -1150,8 +1297,24 @@ impl Hub {
             self.proceed(&id).await;
         }
 
+        // in der Combox aufgelegt und keine Aufnahme gekommen
+        let silent: Vec<(Call, i64)> = {
+            let mut ended = self.ended.lock().await;
+            let ids: Vec<String> = ended
+                .iter()
+                .filter(|(_, (_, t))| now - t >= RECORDING_GRACE)
+                .map(|(id, _)| id.clone())
+                .collect();
+            ids.iter().filter_map(|id| ended.remove(id)).collect()
+        };
+        for (c, end) in silent {
+            if !c.closed {
+                self.missed(&c, end).await;
+            }
+        }
+
         let a = self.active();
-        let due: Vec<(String, String)> = self
+        let due: Vec<(String, String, bool)> = self
             .calls
             .lock()
             .await
@@ -1161,13 +1324,17 @@ impl Hub {
                 let q = a.queue(&c.queue)?;
                 q.overflow.as_ref()?;
                 (now - c.queued >= q.s.overflow_seconds as i64)
-                    .then(|| (c.id.clone(), c.queue.clone()))
+                    .then(|| (c.id.clone(), c.queue.clone(), c.voicemail_failed))
             })
             .collect();
-        for (id, queue) in due {
-            let Some((target, label)) = a.queue(&queue).and_then(|q| q.overflow.clone()) else {
+        for (id, queue, failed) in due {
+            let Some((mut target, label)) = a.queue(&queue).and_then(|q| q.overflow.clone()) else {
                 continue;
             };
+            if failed && matches!(target, Target::Voicemail(_)) {
+                tracing::warn!("Überlauf für {id}: {label} nicht erreicht, stattdessen Combox");
+                target = Target::Combox;
+            }
             match self.transfer(&id, target, &label).await {
                 Ok(()) => self.count(&queue, |s| s.overflow += 1).await,
                 Err(e) => tracing::warn!("Überlauf für {id}: {e}"),
@@ -1308,6 +1475,60 @@ mod tests {
         );
         assert!(Target::parse("queue:Gross").is_err());
         assert!(Target::parse("queue:").is_err());
+        assert_eq!(Target::parse(" combox ").unwrap(), Target::Combox);
+        assert_eq!(
+            Target::parse("voicemail:AAAAAAAA-bbbb-cccc-dddd-eeeeeeeeeeee").unwrap(),
+            Target::Voicemail("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee".into())
+        );
+        assert!(Target::parse("voicemail:").is_err());
+        assert!(Target::parse("voicemail:+41418701234").is_err());
+    }
+
+    fn call(phase: Phase) -> Call {
+        Call {
+            id: "c1".into(),
+            number: "+41418701234".into(),
+            name: None,
+            arrived: 0,
+            known: 0,
+            phase,
+            queue: "zentrale".into(),
+            language: "de".into(),
+            transfer_to: None,
+            error: None,
+            greeted: true,
+            closed: false,
+            transfer_since: None,
+            menu_since: None,
+            queued: 0,
+            hops: 0,
+            voicemail_of: None,
+            voicemail_failed: false,
+            recorded: false,
+        }
+    }
+
+    #[test]
+    fn ende_eines_gespraechs() {
+        assert_eq!(call(Phase::Waiting).ending(), Ending::Missed);
+        assert_eq!(call(Phase::Transferring).ending(), Ending::Nothing);
+        assert_eq!(call(Phase::Voicemail).ending(), Ending::AwaitRecording);
+        let mut c = call(Phase::Voicemail);
+        c.recorded = true;
+        assert_eq!(c.ending(), Ending::Nothing);
+        let mut c = call(Phase::Waiting);
+        c.closed = true;
+        assert_eq!(c.ending(), Ending::Nothing);
+        let mut c = call(Phase::Transferring);
+        c.voicemail_of = Some("Voicemail: Anna".into());
+        assert_eq!(c.ending(), Ending::ToVoicemail);
+        // gescheitert: wartet wieder, der nächste Überlauf geht in die Combox
+        c.back_to_waiting();
+        assert!(c.voicemail_failed && c.voicemail_of.is_none());
+        assert_eq!(c.ending(), Ending::Missed);
+        let mut c = call(Phase::Transferring);
+        c.back_to_waiting();
+        assert!(!c.voicemail_failed);
     }
 
     #[test]

@@ -301,6 +301,10 @@ impl QueueSettings {
         }
         let overflow = target(&self.overflow, "settings.overflow_target")?;
         let closed = target(&self.closed, "settings.closed_target")?;
+        // für die Combox ausserhalb der Öffnungszeiten gibt es `voicemail`
+        if matches!(closed, Some((Target::Combox, _))) {
+            return Err(Fault::with("settings.closed_target", &[&"combox"]));
+        }
         self.number = self.number.trim().to_string();
         if self.number.chars().count() > 30 || self.number.chars().any(char::is_control) {
             return Err(Fault::with("settings.number", &[&name]));
@@ -338,6 +342,8 @@ impl Settings {
                     Target::User(id) => id.clone(),
                     Target::Phone(n) => n.clone(),
                     Target::Queue(q) => format!("queue:{q}"),
+                    Target::Voicemail(id) => format!("voicemail:{id}"),
+                    Target::Combox => "combox".into(),
                 },
                 label: String::new(),
             })
@@ -728,6 +734,34 @@ mod tests {
         assert!(!q.is_open(&xmas));
         assert_eq!(q.overflow.as_ref().unwrap().1, "+41 41 870 12 34");
         assert_eq!(a.hold_prompt, "wartemusik-klavier");
+    }
+
+    #[test]
+    fn combox_and_voicemail_as_overflow() {
+        let t = |target: &str| {
+            Some(TargetSetting {
+                target: target.into(),
+                label: "".into(),
+            })
+        };
+        let mut s = base();
+        s.queues[0].overflow = t("combox");
+        let a = s.clone().activate().unwrap();
+        assert_eq!(a.queues[0].overflow.as_ref().unwrap().0, Target::Combox);
+        s.queues[0].overflow = t(&format!("voicemail:{RA}"));
+        let a = s.clone().activate().unwrap();
+        assert_eq!(
+            a.queues[0].overflow.as_ref().unwrap().0,
+            Target::Voicemail(RA.into())
+        );
+        s.queues[0].overflow = t("voicemail:");
+        assert_eq!(
+            s.clone().activate().unwrap_err().code,
+            "settings.overflow_target"
+        );
+        s.queues[0].overflow = None;
+        s.queues[0].closed = t("combox");
+        assert_eq!(s.activate().unwrap_err().code, "settings.closed_target");
     }
 
     #[test]

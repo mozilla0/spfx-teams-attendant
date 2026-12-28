@@ -722,7 +722,9 @@ const Vermittlung: React.FC<IVermittlungProps> = (props) => {
                         multi ? queueName(cb.queue) : '',
                         cb.kind === 'voicemail'
                           ? t('cbVoicemail', duration(cb.seconds || 0))
-                          : t('cbAbandoned', duration(cb.waited))
+                          : cb.forwarded
+                            ? t('cbForwarded', duration(cb.waited), cb.forwarded)
+                            : t('cbAbandoned', duration(cb.waited))
                       ]
                         .filter(Boolean)
                         .join(' · ')}

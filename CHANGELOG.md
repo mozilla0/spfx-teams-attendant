@@ -2,6 +2,18 @@
 
 Alle nennenswerten Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.10.0] – 2026-12-28
+
+### Neu
+
+- Überlauf in die Combox des Bots: Nach der Wartezeit kann der Anrufer eine Nachricht hinterlassen, sie erscheint in den Rückrufen.
+- Überlauf direkt in die Voicemail eines Teams-Benutzers, ohne dass es bei ihm klingelt; der Anruf erscheint zusätzlich in den Rückrufen. Nimmt Teams die Übergabe nicht an, übernimmt die Combox. Nutzt die Beta-Schnittstelle von Microsoft Graph.
+
+### Behoben
+
+- Wer während der Öffnungszeiten in der Combox auflegt, ohne eine Nachricht zu hinterlassen, erscheint neu in den Rückrufen.
+- Eine Nachricht konnte verloren gehen, wenn Microsoft die Aufnahme erst nach dem Auflegen meldete.
+
 ## [0.9.1] – 2026-12-28
 
 ### Behoben
