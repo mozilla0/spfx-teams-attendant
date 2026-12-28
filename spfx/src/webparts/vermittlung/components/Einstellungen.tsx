@@ -46,8 +46,10 @@ interface ITargetProps {
   contacts: IContact[];
   /** andere Warteschlangen als Ziel (queue:<kennung>) */
   queues?: { id: string; name: string }[];
-  /** Combox und Teams-Voicemail anbieten */
+  /** Voicemail eines Teams-Benutzers anbieten */
   voicemail?: boolean;
+  /** Combox des Bots anbieten */
+  combox?: boolean;
   onChange: (v: ITargetSetting | undefined) => void;
 }
 
@@ -58,7 +60,7 @@ const TargetPicker: React.FC<ITargetProps> = (p) => {
   const known = p.contacts.some((c) => c.id === cur) || cur.startsWith('queue:');
   const isVoicemail = cur.startsWith(VOICEMAIL);
   const person = isVoicemail ? cur.slice(VOICEMAIL.length) : '';
-  const isBox = !!p.voicemail && (cur === COMBOX || isVoicemail);
+  const isBox = (!!p.combox && cur === COMBOX) || (!!p.voicemail && isVoicemail);
   const [numberMode, setNumberMode] = React.useState(isNumber);
   React.useEffect(() => setNumberMode(isNumber), [p.id]);
   const selected = numberMode ? NUMBER : isVoicemail ? VOICEMAIL : cur ? cur : NONE;
@@ -96,7 +98,7 @@ const TargetPicker: React.FC<ITargetProps> = (p) => {
         >
           <option value={NONE}>{p.emptyText}</option>
           <option value={NUMBER}>{t('phoneNumberOption')}</option>
-          {p.voicemail && <option value={COMBOX}>{t('comboxOption')}</option>}
+          {p.combox && <option value={COMBOX}>{t('comboxOption')}</option>}
           {p.voicemail && <option value={VOICEMAIL}>{t('voicemailOption')}</option>}
           {!known && cur && !isNumber && !isBox && <option value={cur}>{p.value?.label || cur}</option>}
           {(p.queues || []).length > 0 && (
@@ -479,6 +481,7 @@ const Einstellungen: React.FC<IEinstellungenProps> = ({ bot, contacts, directory
             contacts={contacts}
             queues={others}
             voicemail
+            combox
             onChange={(v) => updateQueue({ overflow: v })}
           />
         </div>
@@ -679,6 +682,7 @@ const Einstellungen: React.FC<IEinstellungenProps> = ({ bot, contacts, directory
             value={q.closed}
             contacts={contacts}
             queues={others}
+            voicemail
             onChange={(v) => updateQueue({ closed: v || { target: '', label: '' } })}
           />
         )}

@@ -760,6 +760,12 @@ mod tests {
             "settings.overflow_target"
         );
         s.queues[0].overflow = None;
+        s.queues[0].closed = t(&format!("voicemail:{RA}"));
+        let a = s.clone().activate().unwrap();
+        assert_eq!(
+            a.queues[0].closed.as_ref().unwrap().0,
+            Target::Voicemail(RA.into())
+        );
         s.queues[0].closed = t("combox");
         assert_eq!(s.activate().unwrap_err().code, "settings.closed_target");
     }

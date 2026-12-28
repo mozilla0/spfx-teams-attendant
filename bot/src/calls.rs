@@ -8,6 +8,7 @@
 //! 3. Der Vermittler übernimmt oder leitet weiter: Der Bot übergibt das Gespräch per Transfer
 //!    (an einen Teams-Benutzer oder eine Telefonnummer) und ist danach nicht mehr beteiligt.
 //! 4. Ausserhalb der Öffnungszeiten: Ansage, danach Weiterleitung, Combox oder Auflegen.
+//!    Ist das Ziel die Voicemail eines Teams-Benutzers und scheitert sie, übernimmt die Combox.
 //! 5. Wartet ein Anruf länger als die Überlaufzeit, wird er an das Überlaufziel weitergeleitet.
 //! 6. Legt ein Anrufer in der Warteschlange auf, kommt er auf die Rückrufliste.
 //!    Überlaufziele sind auch die eigene Combox (`combox`) und die Voicemail eines
@@ -875,10 +876,25 @@ impl Hub {
         } else if first {
             self.proceed(id).await;
         } else {
-            let waiting = self.calls.lock().await.get(id).map(|c| c.phase) == Some(Phase::Waiting);
-            if waiting {
-                self.play(id, &[self.hold()]).await;
-            }
+            self.resume(id).await;
+        }
+    }
+
+    /// Nach einer gescheiterten Weiterleitung: Wartemusik. Ausserhalb der Öffnungszeiten
+    /// nimmt stattdessen die Combox auf, wenn die Teams-Voicemail nicht erreichbar war.
+    async fn resume(self: &Arc<Self>, id: &str) {
+        let combox = match self.calls.lock().await.get(id) {
+            Some(c) if c.phase == Phase::Waiting => c.closed && c.voicemail_failed,
+            _ => return,
+        };
+        if !combox {
+            self.play(id, &[self.hold()]).await;
+            return;
+        }
+        tracing::warn!("Gespräch {id}: Teams-Voicemail nicht erreicht, stattdessen Combox");
+        if let Err(e) = self.to_voicemail(id).await {
+            tracing::warn!("Combox für {id} nicht gestartet: {e}");
+            let _ = self.hangup_graph(id).await;
         }
     }
 
@@ -951,9 +967,14 @@ impl Hub {
                 let closed = self.active().queue(&queue).and_then(|q| q.closed.clone());
                 match closed {
                     Some((t, label)) => {
+                        let voicemail = matches!(t, Target::Voicemail(_));
                         if let Err(e) = self.transfer(id, t, &label).await {
                             tracing::warn!("{e}");
-                            let _ = self.hangup_graph(id).await;
+                            if voicemail {
+                                self.resume(id).await;
+                            } else {
+                                let _ = self.hangup_graph(id).await;
+                            }
                         }
                     }
                     None => {
@@ -1289,7 +1310,7 @@ impl Hub {
             (stuck, late)
         };
         for id in stuck {
-            self.play(&id, &[self.hold()]).await;
+            self.resume(&id).await;
         }
         // Keine Taste gedrückt: Vorgabesprache
         for id in menu_late {

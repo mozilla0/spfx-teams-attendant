@@ -2,6 +2,12 @@
 
 Alle nennenswerten Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.11.0] – 2026-12-28
+
+### Neu
+
+- Ausserhalb der Öffnungszeiten: Nach der Ansage direkt in die Voicemail eines Teams-Benutzers weiterleiten, ohne dass es bei ihm klingelt; der Anruf erscheint zusätzlich in den Rückrufen. Nimmt Teams die Übergabe nicht an, übernimmt die Combox.
+
 ## [0.10.1] – 2026-12-28
 
 ### Behoben

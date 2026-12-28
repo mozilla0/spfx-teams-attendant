@@ -36,7 +36,7 @@ Anrufer ──► Nummer am Ressourcenkonto ──► Bot (dieses Repo, bot/)
 - **Annehmen:** Der Anruf klingelt im Teams des Vermittlers. Halten, Rückfrage und Weiterleiten erledigt er danach direkt im Teams-Gespräch.
 - **Direkt weiterleiten** aus der Warteschlange an einen Kontakt (Teams) oder eine Telefonnummer, **Beenden**.
 - **Überlauf** nach einstellbarer Wartezeit an einen Benutzer, eine Nummer, die Combox des Bots oder direkt in die Voicemail eines Teams-Benutzers (Graph-Beta; scheitert die Übergabe, übernimmt die Combox).
-- **Öffnungszeiten:** ausserhalb Ansage, danach Weiterleitung (z. B. Voicemail-Nummer) oder Auflegen.
+- **Öffnungszeiten:** ausserhalb Ansage, danach Weiterleitung (Benutzer, Nummer oder direkt in die Voicemail eines Teams-Benutzers), Combox oder Auflegen.
 - **Kontakte:** alle Konten mit aktiver Teams-Lizenz (ohne Gäste, Bookings-Kalender und freigegebene Postfächer), Suche, Favoriten, Präsenz aus Teams, belegte Zeiten von heute. Filter-Chips nach Abteilung oder Entra-Gruppe bzw. Team, festgelegt unter Einstellungen › Kontaktgruppen (ohne Eintrag: die fünf grössten Abteilungen).
 - **Mehrere Warteschlangen:** pro Ressourcenkonto (Nummer) eine eigene Warteschlange mit Sprachen, Öffnungszeiten, Feiertagen, Überlauf und Verhalten ausserhalb der Öffnungszeiten, z. B. eine pro Filiale. Die Konsole zeigt alle zusammen oder gefiltert.
 - **Sprachmenü:** Hat eine Warteschlange mehrere Sprachen, wählt der Anrufer mit einer Taste («Für Deutsch drücken Sie die Eins …»). Ohne Taste gilt nach 20 Sekunden die erste Sprache.
@@ -204,7 +204,7 @@ Felder: `scheme` (`dark`/`light`), `accent`, `header` (#RRGGBB), `square`, `titl
 | `OPENING_HOURS` | z. B. `Mo-Fr 08:00-12:00,13:30-17:00; Sa 09:00-11:30`, leer = immer offen |
 | `TIMEZONE` | Standard `Europe/Zurich` |
 | `OVERFLOW_SECONDS`, `OVERFLOW_TARGET` | Überlauf nach Sekunden (15–3600) an Benutzer-ID, `+41…`, `combox` oder `voicemail:<Benutzer-ID>`; Ziel leer = aus |
-| `CLOSED_TARGET` | Ziel ausserhalb der Öffnungszeiten, leer = nach der Ansage auflegen |
+| `CLOSED_TARGET` | Ziel ausserhalb der Öffnungszeiten (Benutzer-ID, `+41…` oder `voicemail:<Benutzer-ID>`), leer = nach der Ansage auflegen |
 | `HOLD_MUSIC` | `klavier`, `arpeggio` oder `eigene` |
 | `LANGUAGE`, `REGION` | Vorgabe für die Sprache der Ansagen (`de-CH` → Deutsch, `fr-CH`, `it-CH`, `en-…`) und Region für Weiterleitungen an Nummern, Standard `de-CH` / `CH`; die Sprache lässt sich in den Einstellungen ändern |
 
