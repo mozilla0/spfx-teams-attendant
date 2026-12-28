@@ -2,6 +2,12 @@
 
 Alle nennenswerten Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.10.1] – 2026-12-28
+
+### Behoben
+
+- Kontakte und Weiterleitungsziele zeigen nur noch Konten mit aktiver Teams-Lizenz. Bisher erschienen auch Bookings-Kalender, freigegebene Postfächer und Admin-Konten ohne Lizenz.
+
 ## [0.10.0] – 2026-12-28
 
 ### Neu

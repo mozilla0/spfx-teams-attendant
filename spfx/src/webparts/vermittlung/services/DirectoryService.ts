@@ -41,6 +41,17 @@ interface IGraphUser {
   mobilePhone?: string;
   accountEnabled?: boolean;
   userType?: string;
+  assignedPlans?: { service?: string; capabilityStatus?: string }[];
+}
+
+/**
+ * Hat das Konto eine aktive Teams-Lizenz? Freigegebene Postfächer und Bookings-Kalender sind
+ * in Entra ID auch Benutzer, können aber keine Anrufe annehmen.
+ */
+export function hasTeams(u: Pick<IGraphUser, 'assignedPlans'>): boolean {
+  return (u.assignedPlans || []).some(
+    (p) => p.service === 'TeamspaceAPI' && (p.capabilityStatus === 'Enabled' || p.capabilityStatus === 'Warning')
+  );
 }
 
 /** Nummer vergleichbar machen: nur Ziffern, CH-Inland auf +41 */
@@ -58,12 +69,12 @@ export class DirectoryService {
   public async contacts(): Promise<IContact[]> {
     const result: IContact[] = [];
     let url: string | undefined =
-      '/users?$select=id,displayName,jobTitle,department,mail,userPrincipalName,businessPhones,mobilePhone,accountEnabled,userType&$top=999';
+      '/users?$select=id,displayName,jobTitle,department,mail,userPrincipalName,businessPhones,mobilePhone,accountEnabled,userType,assignedPlans&$top=999';
     let pages = 0;
     while (url && pages < 20) {
       const res: { value: IGraphUser[]; '@odata.nextLink'?: string } = await this.graph.api(url).get();
       for (const u of res.value) {
-        if (u.accountEnabled === false || u.userType === 'Guest' || !u.mail) continue;
+        if (u.accountEnabled === false || u.userType === 'Guest' || !u.mail || !hasTeams(u)) continue;
         const phones = [...(u.businessPhones || []), ...(u.mobilePhone ? [u.mobilePhone] : [])];
         result.push({
           id: u.id,

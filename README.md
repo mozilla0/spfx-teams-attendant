@@ -37,7 +37,7 @@ Anrufer ──► Nummer am Ressourcenkonto ──► Bot (dieses Repo, bot/)
 - **Direkt weiterleiten** aus der Warteschlange an einen Kontakt (Teams) oder eine Telefonnummer, **Beenden**.
 - **Überlauf** nach einstellbarer Wartezeit an einen Benutzer, eine Nummer, die Combox des Bots oder direkt in die Voicemail eines Teams-Benutzers (Graph-Beta; scheitert die Übergabe, übernimmt die Combox).
 - **Öffnungszeiten:** ausserhalb Ansage, danach Weiterleitung (z. B. Voicemail-Nummer) oder Auflegen.
-- **Kontakte:** Suche, Favoriten, Präsenz aus Teams, belegte Zeiten von heute. Filter-Chips nach Abteilung oder Entra-Gruppe bzw. Team, festgelegt unter Einstellungen › Kontaktgruppen (ohne Eintrag: die fünf grössten Abteilungen).
+- **Kontakte:** alle Konten mit aktiver Teams-Lizenz (ohne Gäste, Bookings-Kalender und freigegebene Postfächer), Suche, Favoriten, Präsenz aus Teams, belegte Zeiten von heute. Filter-Chips nach Abteilung oder Entra-Gruppe bzw. Team, festgelegt unter Einstellungen › Kontaktgruppen (ohne Eintrag: die fünf grössten Abteilungen).
 - **Mehrere Warteschlangen:** pro Ressourcenkonto (Nummer) eine eigene Warteschlange mit Sprachen, Öffnungszeiten, Feiertagen, Überlauf und Verhalten ausserhalb der Öffnungszeiten, z. B. eine pro Filiale. Die Konsole zeigt alle zusammen oder gefiltert.
 - **Sprachmenü:** Hat eine Warteschlange mehrere Sprachen, wählt der Anrufer mit einer Taste («Für Deutsch drücken Sie die Eins …»). Ohne Taste gilt nach 20 Sekunden die erste Sprache.
 - **Combox:** Ausserhalb der Öffnungszeiten oder als Überlauf kann der Anrufer eine Nachricht hinterlassen (bis 2 Minuten, Ende mit # oder Stille).
