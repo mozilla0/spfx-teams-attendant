@@ -783,6 +783,12 @@
 // nebeneinander nur in einer Zeile wachsen, nicht in der Höhe einer Karte
 .row > .field { flex: 1 1 260px; }
 
+// «entfernen» neben beschrifteten Feldern: auf Höhe der Eingabe statt der Beschriftung
+.row > .rowRemove {
+  align-self: flex-end;
+  min-height: 44px;
+}
+
 .row {
   display: flex;
   flex-wrap: wrap;

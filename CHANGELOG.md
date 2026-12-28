@@ -2,6 +2,13 @@
 
 Alle nennenswerten Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.9.1] – 2026-12-28
+
+### Behoben
+
+- Einstellungen › Weiterleiten an: Ein neues Schnellziel zeigte in der Auswahl «entfernen» statt einer Aufforderung. Neu steht dort «Ziel wählen …», zum Entfernen gibt es einen eigenen Knopf pro Zeile.
+- Nach dem Entfernen eines Schnellziels konnte die nächste Zeile fälschlich als Telefonnummer erscheinen.
+
 ## [0.9.0] – 2026-12-21
 
 ### Neu

@@ -459,15 +459,16 @@ const Einstellungen: React.FC<IEinstellungenProps> = ({ bot, contacts, directory
         <h3 className={styles.subhead}>{t('quickTitle')}</h3>
         <span className={styles.sub}>{t('quickHint')}</span>
         {quick.map((qt, i) => (
-          <div key={i} className={styles.row}>
+          // Anzahl im Schlüssel: nach Hinzufügen oder Entfernen zeigt jede Zeile wieder ihr eigenes Ziel
+          <div key={`${quick.length}-${i}`} className={styles.row}>
             <TargetPicker
               id={`v-quick-${index}-${i}`}
               label={t('quickTarget', i + 1)}
-              emptyText={t('remove')}
+              emptyText={t('quickChoose')}
               value={qt}
               contacts={contacts}
               queues={others}
-              onChange={(v) => setQuick(i, v)}
+              onChange={(v) => setQuick(i, v || { target: '', label: '' })}
             />
             <div className={styles.field}>
               <label htmlFor={`v-quick-label-${index}-${i}`}>{t('quickLabel')}</label>
@@ -478,6 +479,14 @@ const Einstellungen: React.FC<IEinstellungenProps> = ({ bot, contacts, directory
                 onChange={(e) => setQuick(i, { ...qt, label: e.target.value })}
               />
             </div>
+            <button
+              type="button"
+              className={`${styles.link} ${styles.rowRemove}`}
+              aria-label={t('quickRemove', i + 1)}
+              onClick={() => setQuick(i, undefined)}
+            >
+              {t('remove')}
+            </button>
           </div>
         ))}
         <button
